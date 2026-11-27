@@ -79,7 +79,7 @@ export default async function CallPage({ params }: { params: Promise<{ id: strin
           {call.recordingUrl && (
             <Card>
               <CardHeader title="Recording" icon={AudioLines} />
-              <audio controls preload="none" src={`/api/calls/${call.id}/recording`} className="w-full" />
+              <audio controls preload="metadata" src={`/api/calls/${call.id}/recording`} className="w-full" />
             </Card>
           )}
           <Card>
