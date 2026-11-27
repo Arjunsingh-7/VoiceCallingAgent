@@ -7,13 +7,13 @@ function csp(voice: boolean) {
   return [
     "default-src 'self'",
     // Next.js needs inline bootstrap scripts; dev mode also needs eval for hot reload.
-    `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}${voice ? " https://c.daily.co https://*.daily.co" : ""}`,
+    `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}${voice ? " 'wasm-unsafe-eval' https://c.daily.co https://*.daily.co" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
     "media-src 'self' https: blob:", // call recordings stored by Vapi
     `connect-src 'self'${dev ? " ws:" : ""}${voice ? " https://api.vapi.ai wss://api.vapi.ai https://*.daily.co wss://*.daily.co" : ""}`,
-    `worker-src 'self' blob:`,
+    `worker-src 'self' blob:${voice ? " https://*.daily.co" : ""}`,
     "frame-src 'none'",
     "object-src 'none'",
     "base-uri 'self'",
@@ -48,10 +48,9 @@ const nextConfig: NextConfig = {
     return [
       // Later entries override earlier ones for the same header.
       { source: "/:path*", headers: [...common, { key: "Content-Security-Policy", value: csp(false) }, { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=()" }] },
-      { source: "/app/test-call", headers: [{ key: "Content-Security-Policy", value: csp(true) }, { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=(self)" }] },
-      // The public landing page is indexed; the portal, sign-in and API never are.
-      { source: "/app/:path*", headers: [...noindex, ...noStore] },
-      { source: "/app", headers: [...noindex, ...noStore] },
+      // Authenticated portal uses client-side navigation to /app/test-call, so allow voice CSP & mic across /app.
+      { source: "/app", headers: [...noindex, ...noStore, { key: "Content-Security-Policy", value: csp(true) }, { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=(self)" }] },
+      { source: "/app/:path*", headers: [...noindex, ...noStore, { key: "Content-Security-Policy", value: csp(true) }, { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=(self)" }] },
       { source: "/login/:path*", headers: noindex },
       { source: "/login", headers: noindex },
       { source: "/setup-mfa", headers: noindex },

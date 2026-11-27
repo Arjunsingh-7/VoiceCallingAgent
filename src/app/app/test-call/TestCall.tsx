@@ -6,6 +6,9 @@ import type Vapi from "@vapi-ai/web";
 import { cn } from "@/lib/util";
 
 type Line = { role: "assistant" | "user"; text: string; final: boolean };
+type MicDevice = { deviceId: string; label: string };
+
+const NON_FATAL_VAPI_ERRORS = new Set(["audio-processing-setup-error", "audio-observer-setup-error"]);
 
 /**
  * Talk to the assistant from the browser (a Vapi web call, no phone number used). Saved as a test call:
@@ -13,51 +16,158 @@ type Line = { role: "assistant" | "user"; text: string; final: boolean };
  */
 export function TestCall({ publicKey, assistantId, variables }: { publicKey: string; assistantId: string; variables: Record<string, string> }) {
   const vapi = useRef<Vapi | null>(null);
+  const micStream = useRef<MediaStream | null>(null);
+  const audioCtx = useRef<AudioContext | null>(null);
+  const rafId = useRef<number>(0);
+
   const [state, setState] = useState<"idle" | "connecting" | "live" | "ended">("idle");
   const [lines, setLines] = useState<Line[]>([]);
   const [speaking, setSpeaking] = useState(false);
   const [muted, setMuted] = useState(false);
   const [level, setLevel] = useState(0);
+  const [micLevel, setMicLevel] = useState(0);
+  const [mics, setMics] = useState<MicDevice[]>([]);
+  const [selectedMic, setSelectedMic] = useState("");
   const [error, setError] = useState("");
   const [seconds, setSeconds] = useState(0);
   const box = useRef<HTMLOListElement>(null);
 
+  function stopMicMonitor() {
+    if (rafId.current) cancelAnimationFrame(rafId.current);
+    rafId.current = 0;
+    micStream.current?.getTracks().forEach((t) => t.stop());
+    micStream.current = null;
+    if (audioCtx.current) {
+      void audioCtx.current.close().catch(() => undefined);
+      audioCtx.current = null;
+    }
+    setMicLevel(0);
+  }
+
+  async function startMicMonitor(deviceId?: string) {
+    stopMicMonitor();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: deviceId ? { deviceId: { exact: deviceId } } : true,
+      });
+      micStream.current = stream;
+
+      // Refresh device labels now that permission is granted.
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const inputs = devices
+        .filter((d) => d.kind === "audioinput")
+        .map((d, i) => ({ deviceId: d.deviceId, label: d.label || `Microphone ${i + 1}` }));
+      setMics(inputs);
+      if (!deviceId && inputs.length > 0) {
+        const activeId = stream.getAudioTracks()[0]?.getSettings().deviceId;
+        setSelectedMic(activeId || inputs[0].deviceId);
+      }
+
+      const ctx = new AudioContext();
+      audioCtx.current = ctx;
+      const src = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      src.connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+
+      const sample = () => {
+        analyser.getByteFrequencyData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) sum += data[i];
+        const avg = sum / data.length / 255;
+        setMicLevel(Math.min(1, avg * 3.5));
+        rafId.current = requestAnimationFrame(sample);
+      };
+      rafId.current = requestAnimationFrame(sample);
+      return stream.getAudioTracks()[0]?.getSettings().deviceId || deviceId || "";
+    } catch (err) {
+      throw new Error(
+        err instanceof Error && err.name === "NotAllowedError"
+          ? "Microphone permission denied. Click the icon on the left of the address bar and set Microphone to Allow."
+          : "Could not access microphone. Check that a mic is plugged in and enabled in Windows Settings.",
+      );
+    }
+  }
+
   useEffect(() => {
     return () => {
-      vapi.current?.stop();
+      stopMicMonitor();
+      void vapi.current?.stop();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
   useEffect(() => {
     if (state !== "live") return;
     const id = window.setInterval(() => setSeconds((s) => s + 1), 1000);
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearInterval(id);
+    };
   }, [state]);
+
   useEffect(() => {
     box.current?.scrollTo({ top: box.current.scrollHeight, behavior: "smooth" });
   }, [lines]);
+
+  async function onMicChange(nextId: string) {
+    setSelectedMic(nextId);
+    if (state === "live" || state === "connecting") {
+      try {
+        await startMicMonitor(nextId);
+        await vapi.current?.setInputDevicesAsync({ audioDeviceId: nextId });
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Could not switch microphone.");
+      }
+    }
+  }
 
   async function start() {
     setError("");
     setLines([]);
     setSeconds(0);
+    setMuted(false);
     setState("connecting");
     try {
+      const activeMicId = await startMicMonitor(selectedMic || undefined);
+
       if (!vapi.current) {
         // Loaded only when needed, so the rest of the portal stays light.
         const { default: VapiClient } = await import("@vapi-ai/web");
         const v = new VapiClient(publicKey, undefined, { avoidEval: true });
         v.on("call-start", () => setState("live"));
-        v.on("call-end", () => { setState("ended"); setSpeaking(false); setLevel(0); });
-        v.on("speech-start", () => setSpeaking(true));
+        v.on("call-start-success", () => setState("live"));
+        v.on("call-end", () => {
+          setState("ended");
+          setSpeaking(false);
+          setLevel(0);
+          stopMicMonitor();
+        });
+        v.on("speech-start", () => {
+          setState("live");
+          setSpeaking(true);
+        });
         v.on("speech-end", () => setSpeaking(false));
         v.on("volume-level", (l: number) => setLevel(l));
         v.on("error", (e: unknown) => {
-          const msg = (e as { error?: { message?: string }; message?: string })?.error?.message ?? (e as { message?: string })?.message;
-          setError(typeof msg === "string" ? msg : "The call failed. Check the public key, assistant id and microphone permission.");
+          console.error("Vapi client error:", e);
+          const errObj = e as { error?: { message?: string } | string; message?: string; type?: string };
+          if (errObj?.type && NON_FATAL_VAPI_ERRORS.has(errObj.type)) return;
+          const rawMsg =
+            (typeof errObj?.error === "object" ? errObj?.error?.message : errObj?.error) ??
+            errObj?.message ??
+            (errObj?.type ? `Vapi error (${errObj.type})` : null);
+          setError(
+            typeof rawMsg === "string" && rawMsg.length > 0
+              ? rawMsg
+              : "Microphone access failed. Please allow microphone permission in your browser.",
+          );
           setState("ended");
+          stopMicMonitor();
         });
         v.on("message", (m: { type?: string; role?: string; transcript?: string; transcriptType?: string }) => {
           if (m.type !== "transcript" || !m.transcript || (m.role !== "assistant" && m.role !== "user")) return;
+          setState((s) => (s === "connecting" ? "live" : s));
           const line: Line = { role: m.role, text: m.transcript, final: m.transcriptType === "final" };
           setLines((prev) => {
             const last = prev[prev.length - 1];
@@ -68,8 +178,16 @@ export function TestCall({ publicKey, assistantId, variables }: { publicKey: str
         });
         vapi.current = v;
       }
-      await vapi.current.start(assistantId, { variableValues: variables });
+
+      const call = await vapi.current.start(assistantId, { variableValues: variables });
+      if (call) {
+        setState((s) => (s === "connecting" ? "live" : s));
+        if (activeMicId) {
+          void vapi.current.setInputDevicesAsync({ audioDeviceId: activeMicId }).catch(() => undefined);
+        }
+      }
     } catch (e) {
+      stopMicMonitor();
       setError(e instanceof Error ? e.message : "Could not start the call.");
       setState("idle");
     }
@@ -90,6 +208,36 @@ export function TestCall({ publicKey, assistantId, variables }: { publicKey: str
         </div>
         <p className="mt-5 text-lg font-extrabold">{state === "idle" ? "Ready" : state === "connecting" ? "Connecting…" : live ? (speaking ? "Agent speaking" : "Listening…") : "Call ended"}</p>
         <p className="digits mt-1 text-white/85">{live || state === "ended" ? mm : "—"}</p>
+
+        {(live || state === "connecting") && (
+          <div className="mx-auto mt-4 max-w-[240px] space-y-2 text-left">
+            <div className="flex items-center justify-between text-[0.72rem] font-semibold text-white/80">
+              <span>Your mic level</span>
+              <span>{muted ? "Muted" : micLevel > 0.04 ? "Receiving audio" : "No voice detected"}</span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/20">
+              <div
+                className="h-full rounded-full bg-emerald-300 transition-all duration-75"
+                style={{ width: `${muted ? 0 : Math.round(micLevel * 100)}%` }}
+              />
+            </div>
+            {mics.length > 1 && (
+              <select
+                aria-label="Select microphone"
+                value={selectedMic}
+                onChange={(e) => void onMicChange(e.target.value)}
+                className="w-full rounded-xl bg-white/15 px-2.5 py-1.5 text-xs font-medium text-white outline-none ring-1 ring-white/25"
+              >
+                {mics.map((m) => (
+                  <option key={m.deviceId} value={m.deviceId} className="text-slate-900">
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        )}
+
         <div className="mt-6 flex justify-center gap-3">
           {live || state === "connecting" ? (
             <>
