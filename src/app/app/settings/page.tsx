@@ -9,9 +9,10 @@ import { dograhConfigured } from "@/lib/providers/dograh";
 import { PROVIDERS, PROVIDER_LABEL } from "@/lib/providers/failover";
 import { providerSetup, providerStates } from "@/lib/providers/state";
 import { formatDateTime } from "@/lib/util";
+import { AGENT_LANGUAGES, INDUSTRIES, INDUSTRY_META, LANGUAGE_META } from "@/lib/industries";
 import { ActionForm } from "../_components/ActionForm";
 import { Badge, Card, CardHeader, PageTitle } from "../_components/ui";
-import { saveSettings, useProviderAgain } from "../actions";
+import { loadIndustryFaq, saveSettings, syncIndustryToVapi, useProviderAgain } from "../actions";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -48,6 +49,16 @@ export default async function SettingsPage() {
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Business name" hint="Sent to the assistant as {{businessName}}"><input name="businessName" defaultValue={s.businessName} required className="input" /></Field>
               <Field label="Agent name" hint="{{agentName}}"><input name="agentName" defaultValue={s.agentName} required className="input" /></Field>
+              <Field label="Industry preset" hint="Sets AI qualification flow & persona">
+                <select name="industry" defaultValue={s.industry} className="input">
+                  {INDUSTRIES.map((k) => <option key={k} value={k}>{INDUSTRY_META[k].label}</option>)}
+                </select>
+              </Field>
+              <Field label="Voice language mode" hint="Hindi, English or automatic switching">
+                <select name="agentLanguage" defaultValue={s.agentLanguage} className="input">
+                  {AGENT_LANGUAGES.map((k) => <option key={k} value={k}>{LANGUAGE_META[k].label}</option>)}
+                </select>
+              </Field>
               <Field label="Vapi assistant id" hint="Filled by npm run vapi:setup, or Vapi → Assistants → ID"><input name="vapiAssistantId" defaultValue={s.vapiAssistantId ?? ""} className="input font-mono text-[0.8rem]" /></Field>
               <Field label="Vapi phone number ids" hint="Filled by npm run vapi:setup (your Twilio numbers in Vapi). Several = comma separated, outbound calls take turns."><input name="vapiPhoneNumbers" defaultValue={s.vapiPhoneNumbers ?? ""} className="input font-mono text-[0.8rem]" /></Field>
               <Field label="Default country code" hint="For numbers typed without +"><input name="defaultCountry" defaultValue={s.defaultCountry} className="input" /></Field>
@@ -64,7 +75,8 @@ export default async function SettingsPage() {
               <Field label="Monthly budget (USD)" hint="Vapi cost; dialer pauses at this"><input name="monthlyBudgetUsd" type="number" min={0} defaultValue={s.monthlyBudgetUsd} className="input" /></Field>
             </div>
             <label className="mt-4 flex items-start gap-2 text-sm font-semibold"><input type="checkbox" name="outboundEnabled" defaultChecked={s.outboundEnabled} className="mt-0.5" /> Automatic outbound calling is on</label>
-            <label className="mt-2 flex items-start gap-2 text-sm font-semibold"><input type="checkbox" name="requireMfa" defaultChecked={s.requireMfa} className="mt-0.5" /> Require 2FA (authenticator app) for sign-in <span className="font-normal text-muted">(uncheck for easy client handover or demo access)</span></label>
+            <label className="mt-2 flex items-start gap-2 text-sm font-semibold"><input type="checkbox" name="allowSignup" defaultChecked={s.allowSignup} className="mt-0.5" /> Allow new users to sign up at /signup</label>
+            <label className="mt-2 flex items-start gap-2 text-sm font-semibold"><input type="checkbox" name="requireMfa" defaultChecked={s.requireMfa} className="mt-0.5" /> Require 2FA (authenticator app) for sign-in <span className="font-normal text-muted">(off by default for easy onboarding)</span></label>
 
             <div className="mt-6"><CardHeader title="Voice providers (failover)" sub="Calls go to the first healthy provider; if it runs out of credits or fails, the next one takes over" icon={Shuffle} /></div>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -89,6 +101,24 @@ export default async function SettingsPage() {
           </ActionForm>
         </Card>
         <div className="space-y-5">
+          <Card>
+            <CardHeader title="Industry & voice sync" sub="1-click apply your selected industry + language directly to Vapi" icon={Bot} />
+            <ActionForm action={syncIndustryToVapi} submit="Sync Prompt & Language to Vapi">
+              <div className="space-y-2.5">
+                <select name="industry" defaultValue={s.industry} className="input text-sm">
+                  {INDUSTRIES.map((k) => <option key={k} value={k}>{INDUSTRY_META[k].label} — {INDUSTRY_META[k].tagline}</option>)}
+                </select>
+                <select name="agentLanguage" defaultValue={s.agentLanguage} className="input text-sm">
+                  {AGENT_LANGUAGES.map((k) => <option key={k} value={k}>{LANGUAGE_META[k].label}</option>)}
+                </select>
+              </div>
+            </ActionForm>
+            <div className="mt-3 border-t border-blue-100/70 pt-3">
+              <ActionForm action={loadIndustryFaq} submit="Load Starter FAQ into Knowledge Base">
+                <input type="hidden" name="industry" value={s.industry} />
+              </ActionForm>
+            </div>
+          </Card>
           <Card>
             <CardHeader title="Provider health" sub="A provider rests after credits run out (6 h), a bad key (30 min) or an outage (5 min)" icon={Shuffle} />
             <ul className="space-y-3 text-sm">

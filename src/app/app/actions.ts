@@ -18,6 +18,7 @@ import { toE164 } from "@/lib/phone";
 import { ADMINS, MANAGERS, ROLES, TEAM, type RoleValue } from "@/lib/roles";
 import { clearRest } from "@/lib/providers/state";
 import { getSettings } from "@/lib/settings";
+import { AGENT_LANGUAGES, INDUSTRIES, INDUSTRY_META, LANGUAGE_META, buildAssistantPrompt, type AgentLanguageKey, type IndustryKey } from "@/lib/industries";
 
 export type ActionState = { ok?: string; error?: string; at?: number } | undefined;
 
@@ -342,6 +343,8 @@ const SettingsInput = z.object({
   dograhInboundUrl: z.string().trim().url().max(300).refine((u) => /^https:\/\//.test(u), "Dograh inbound URL must start with https://"),
   dograhTelephonyConfigId: z.string().trim().regex(/^\d{0,9}$/, "Telephony configuration id: a number"),
   dograhFromNumberId: z.string().trim().regex(/^\d{0,9}$/, "From-number id: a number"),
+  industry: z.enum(INDUSTRIES),
+  agentLanguage: z.enum(AGENT_LANGUAGES),
 });
 
 export async function saveSettings(_p: ActionState, fd: FormData): Promise<ActionState> {
@@ -363,11 +366,103 @@ export async function saveSettings(_p: ActionState, fd: FormData): Promise<Actio
       outboundEnabled: fd.get("outboundEnabled") === "on",
       inboundRouter: fd.get("inboundRouter") === "on",
       requireMfa: fd.get("requireMfa") === "on",
+      allowSignup: fd.get("allowSignup") === "on",
     },
   });
   await audit(user.id, "settings.update");
   revalidatePath("/app/settings");
   return ok("Settings saved.");
+}
+
+/** Sync the chosen Industry preset + Language mode directly to the live Vapi assistant. */
+export async function syncIndustryToVapi(_p: ActionState, fd: FormData): Promise<ActionState> {
+  const user = await requireUser(MANAGERS);
+  const s = await getSettings();
+  const key = process.env.VAPI_API_KEY?.trim();
+  if (!key || !s.vapiAssistantId) return fail("Set VAPI_API_KEY and Vapi assistant id first.");
+
+  const rawInd = str(fd, "industry", 32) || s.industry;
+  const rawLang = str(fd, "agentLanguage", 20) || s.agentLanguage;
+  const industry = (INDUSTRIES as readonly string[]).includes(rawInd) ? (rawInd as IndustryKey) : "GENERAL";
+  const agentLanguage = (AGENT_LANGUAGES as readonly string[]).includes(rawLang) ? (rawLang as AgentLanguageKey) : "AUTO";
+
+  await prisma.settings.update({ where: { id: 1 }, data: { industry, agentLanguage } });
+  const prompt = buildAssistantPrompt({ businessName: s.businessName, agentName: s.agentName, timezone: s.timezone, industry, agentLanguage });
+  const langMeta = LANGUAGE_META[agentLanguage];
+
+  try {
+    const getRes = await fetch(`https://api.vapi.ai/assistant/${s.vapiAssistantId}`, {
+      headers: { Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!getRes.ok) return fail(`Vapi GET assistant failed (${getRes.status}).`);
+    const existing = (await getRes.json()) as { model?: { toolIds?: string[]; model?: string; provider?: string; temperature?: number }; transcriber?: Record<string, unknown> };
+
+    const patchRes = await fetch(`https://api.vapi.ai/assistant/${s.vapiAssistantId}`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        firstMessage: `Hello, this is ${s.agentName} from ${s.businessName}. How can I help you today?`,
+        transcriber: {
+          ...(existing.transcriber ?? {}),
+          provider: "deepgram",
+          model: "nova-2",
+          language: langMeta.deepgramLang,
+          smartFormat: true,
+        },
+        model: {
+          provider: existing.model?.provider || "openai",
+          model: existing.model?.model || "gpt-4o-mini",
+          temperature: existing.model?.temperature ?? 0.3,
+          messages: [{ role: "system", content: prompt }],
+          toolIds: existing.model?.toolIds ?? [],
+        },
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!patchRes.ok) return fail(`Vapi PATCH failed (${patchRes.status}).`);
+    await audit(user.id, "vapi.sync", "Settings", "1", { industry, agentLanguage });
+    revalidatePath("/app/settings");
+    return ok(`Synced ${INDUSTRY_META[industry].label} (${langMeta.label}) to Vapi.`);
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : "Could not reach Vapi.");
+  }
+}
+
+/** Seed the selected industry's starter FAQ into the Knowledge Base with one click. */
+export async function loadIndustryFaq(_p: ActionState, fd: FormData): Promise<ActionState> {
+  const user = await requireUser(MANAGERS);
+  const s = await getSettings();
+  const rawInd = str(fd, "industry", 32) || s.industry;
+  const industry = (INDUSTRIES as readonly string[]).includes(rawInd) ? (rawInd as IndustryKey) : "GENERAL";
+  const meta = INDUSTRY_META[industry];
+  const title = `${meta.label} — Starter FAQ`;
+
+  const existing = await prisma.knowledgeDocument.findFirst({ where: { title, status: "ACTIVE" } });
+  if (existing) return ok(`"${title}" is already active in Knowledge Base.`);
+
+  const doc = await ingestText({ title, category: "faq", text: meta.starterFaq, fileName: `${industry.toLowerCase()}-faq.md`, kind: "md", userId: user.id });
+  await audit(user.id, "knowledge.seed", "KnowledgeDocument", String(doc.id));
+  revalidatePath("/app/knowledge");
+  revalidatePath("/app/settings");
+  return ok(`Loaded "${title}" (${doc._count.chunks} passages) into Knowledge Base.`);
+}
+
+/** Quick stage move from the CRM Kanban pipeline. */
+export async function setContactStage(fd: FormData) {
+  const user = await requireUser(TEAM);
+  const id = Number(fd.get("id"));
+  const status = str(fd, "status", 24);
+  if (!id || !["NEW", "CONTACTED", "INTERESTED", "APPOINTMENT", "WON", "LOST", "DNC"].includes(status)) return;
+  await prisma.contact.update({
+    where: { id },
+    data: {
+      status: status as "NEW" | "CONTACTED" | "INTERESTED" | "APPOINTMENT" | "WON" | "LOST" | "DNC",
+      ...(status === "DNC" ? { consentAt: null } : {}),
+    },
+  });
+  await audit(user.id, "contact.stage", "Contact", String(id), { status });
+  revalidatePath("/app/contacts");
 }
 
 /** "Use again": end a provider's rest early (after adding credits / fixing the key). */

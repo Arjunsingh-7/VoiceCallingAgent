@@ -267,8 +267,14 @@ model Settings {
   monthlyBudgetUsd Int     @default(100)
   /// Promise in follow-ups: "our team will get back within … hours".
   followUpHours    Int     @default(24)
-  /// When true, all users must sign in with an authenticator app (2FA). Turn off for easy client handover or demos.
-  requireMfa       Boolean @default(true)
+  /// When true, all users must sign in with an authenticator app (2FA). False by default for smooth SaaS onboarding.
+  requireMfa       Boolean @default(false)
+  /// Allow new users to self-register on /signup.
+  allowSignup      Boolean @default(true)
+  /// Selected business industry template (GENERAL, REAL_ESTATE, TRAVEL, DOCTOR, HOUSEHOLD, FIELD_SERVICE, MARKETING).
+  industry         String  @default("GENERAL") @db.VarChar(32)
+  /// Voice agent language mode (AUTO, HINDI, ENGLISH, MULTI).
+  agentLanguage    String  @default("AUTO") @db.VarChar(20)
 
   /// Voice providers, tried in this order (comma list of vapi, dograh). The next one takes over when one fails.
   providerOrder    String  @default("vapi,dograh") @db.VarChar(40)

@@ -51,12 +51,13 @@ export default async function CallsPage({ searchParams }: { searchParams: Promis
     <>
       <AutoRefresh seconds={15} />
       <PageTitle eyebrow="CRM" title="Calls" sub="Every inbound and outbound call with transcript, summary, recording and cost. Updates by itself.">
-        <form method="GET" action="/app/calls" className="flex items-center gap-2">
+        <form method="GET" action="/app/calls" className="flex flex-wrap items-center gap-2">
           {dir && <input type="hidden" name="dir" value={dir} />}
           {outcome && <input type="hidden" name="outcome" value={outcome} />}
           <input type="date" name="date" defaultValue={date ?? ""} aria-label="Filter by date" className="input h-9 w-40 text-xs" />
           <button type="submit" className="btn btn-sm">Go</button>
           {date && <Link href={link({ date: "", page: 1 })} className="btn btn-ghost btn-sm">Clear</Link>}
+          <a href="/api/export?type=calls" className="btn btn-ghost btn-sm">Export CSV</a>
         </form>
       </PageTitle>
       <div className="scroll-thin -mx-1 mb-3 flex gap-1.5 overflow-x-auto px-1 py-1">

@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import QRCode from "qrcode";
 import type { Role } from "@prisma/client";
 import { getSession } from "@/lib/auth/guard";
-import { getDummyHash, verifyPassword } from "@/lib/auth/password";
+import { getDummyHash, hashPassword, passwordProblem, verifyPassword } from "@/lib/auth/password";
 import {
   MFA_COOKIE, SESSION_COOKIE, mfaCookieOptions, sessionCookieOptions, signMfaTicket, signSession, verifyMfaTicket,
 } from "@/lib/auth/session";
@@ -14,9 +14,11 @@ import {
   decryptSecret, encryptSecret, hashRecovery, newRecoveryCodes, newSecret, otpauthUrl, verifyCode,
 } from "@/lib/auth/totp";
 import { prisma } from "@/lib/db";
+import { AGENT_LANGUAGES, INDUSTRIES, type AgentLanguageKey, type IndustryKey } from "@/lib/industries";
 import { hit } from "@/lib/rate-limit";
 
 export type LoginState = { error?: string; email?: string } | undefined;
+export type SignupState = { error?: string; name?: string; email?: string; industry?: string; agentLanguage?: string } | undefined;
 
 /** Only redirect back inside the portal (prevents open redirects, incl. "/\\evil.com"). */
 function safeNext(next: unknown) {
@@ -104,6 +106,67 @@ export async function logout() {
   jar.delete(SESSION_COOKIE);
   jar.delete(MFA_COOKIE);
   redirect("/login");
+}
+
+export async function signup(_prev: SignupState, formData: FormData): Promise<SignupState> {
+  const name = String(formData.get("name") ?? "").trim().slice(0, 80);
+  const email = String(formData.get("email") ?? "").trim().toLowerCase().slice(0, 160);
+  const password = String(formData.get("password") ?? "");
+  const rawIndustry = String(formData.get("industry") ?? "GENERAL");
+  const rawLang = String(formData.get("agentLanguage") ?? "AUTO");
+  const industry = (INDUSTRIES as readonly string[]).includes(rawIndustry) ? (rawIndustry as IndustryKey) : "GENERAL";
+  const agentLanguage = (AGENT_LANGUAGES as readonly string[]).includes(rawLang) ? (rawLang as AgentLanguageKey) : "AUTO";
+
+  if (!name || !email) return { error: "Enter your name and work email.", name, email, industry, agentLanguage };
+  const problem = passwordProblem(password);
+  if (problem) return { error: problem, name, email, industry, agentLanguage };
+
+  const ip = await clientIp();
+  const limit = hit(`signup:${ip}`);
+  if (!limit.ok) return { error: "Too many attempts. Try again in 15 minutes.", name, email, industry, agentLanguage };
+
+  const [userCount, settings, existing] = await Promise.all([
+    prisma.user.count(),
+    prisma.settings.findUnique({ where: { id: 1 }, select: { allowSignup: true, requireMfa: true } }),
+    prisma.user.findUnique({ where: { email }, select: { id: true } }),
+  ]);
+
+  const isFirst = userCount === 0;
+  if (!isFirst && settings && !settings.allowSignup) {
+    return { error: "Public sign-up is disabled. Ask your Super Admin for an account.", name, email, industry, agentLanguage };
+  }
+  if (existing) {
+    return { error: "An account with this email already exists. Please sign in.", name, email, industry, agentLanguage };
+  }
+
+  const passwordHash = await hashPassword(password);
+  const user = await prisma.user.create({
+    data: {
+      name,
+      email,
+      passwordHash,
+      role: isFirst ? "SUPER_ADMIN" : "MANAGER",
+    },
+  });
+
+  if (isFirst) {
+    await prisma.settings.upsert({
+      where: { id: 1 },
+      update: { industry, agentLanguage, requireMfa: false },
+      create: { id: 1, industry, agentLanguage, requireMfa: false },
+    });
+  }
+
+  await prisma.auditLog.create({ data: { userId: user.id, action: "user.signup", entity: "User", entityId: String(user.id), detail: { ip, isFirst } } });
+
+  const mfaRequired = process.env.REQUIRE_MFA !== "false" && (settings?.requireMfa ?? false);
+  if (mfaRequired) {
+    await startSession(user, false);
+    redirect("/setup-mfa");
+  }
+  await startSession(user, true);
+  await completeSignIn(user.id);
+  redirect("/app");
 }
 
 // ---------------------------------------------------------------- step 2: authenticator code
