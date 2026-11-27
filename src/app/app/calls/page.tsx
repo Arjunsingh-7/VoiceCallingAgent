@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth/guard";
 import { prisma } from "@/lib/db";
 import { formatPhone } from "@/lib/phone";
 import { getSettings } from "@/lib/settings";
-import { duration, formatDateTime, usd } from "@/lib/util";
+import { duration, dayRange, formatDateTime, usd } from "@/lib/util";
 import { AutoRefresh } from "../_components/AutoRefresh";
 import { Avatar, Badge, Card, DIRECTION, Empty, OUTCOME, OutcomeBadge, PageTitle, Pager } from "../_components/ui";
 
@@ -18,26 +18,30 @@ const numberOf = (c: { contact: { phone: string } | null; toNumber: string | nul
   return n ? formatPhone(n) : "Browser test";
 };
 
-export default async function CallsPage({ searchParams }: { searchParams: Promise<{ dir?: string; outcome?: string; page?: string; tests?: string }> }) {
+export default async function CallsPage({ searchParams }: { searchParams: Promise<{ dir?: string; outcome?: string; page?: string; tests?: string; date?: string }> }) {
   await requireUser();
   const s = await getSettings();
   const sp = await searchParams;
   const dir = ["INBOUND", "OUTBOUND", "WEB"].includes(sp.dir ?? "") ? (sp.dir as "INBOUND" | "OUTBOUND" | "WEB") : undefined;
   const outcome = Object.hasOwn(OUTCOME, sp.outcome ?? "") ? sp.outcome : undefined;
+  const date = sp.date && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) ? sp.date : undefined;
+  const range = date ? dayRange(date, s.timezone) : undefined;
   const page = Math.max(1, Math.min(1000, Number(sp.page) || 1));
   const where: Prisma.CallWhereInput = {
-    ...(dir ? { direction: dir } : sp.tests === "1" ? {} : { isTest: false }),
+    ...(dir ? { direction: dir } : date || sp.tests === "1" ? {} : { isTest: false }),
     ...(outcome ? { outcome: outcome as Prisma.CallWhereInput["outcome"] } : {}),
+    ...(range ? { startedAt: { gte: range.start, lt: range.end } } : {}),
   };
   const [total, calls] = await Promise.all([
     prisma.call.count({ where }),
     prisma.call.findMany({ where, orderBy: { startedAt: "desc" }, skip: (page - 1) * PAGE, take: PAGE, include: { contact: { select: { name: true, phone: true } } } }),
   ]);
-  const link = (p: Partial<{ dir: string; outcome: string; page: number }>) => {
+  const link = (p: Partial<{ dir: string; outcome: string; page: number; date: string }>) => {
     const u = new URLSearchParams();
-    const m = { dir, outcome, page, ...p };
+    const m = { dir, outcome, page, date, ...p };
     if (m.dir) u.set("dir", m.dir);
     if (m.outcome) u.set("outcome", m.outcome);
+    if (m.date) u.set("date", m.date);
     if (m.page && m.page > 1) u.set("page", String(m.page));
     return `/app/calls${u.size ? `?${u}` : ""}`;
   };
@@ -46,7 +50,15 @@ export default async function CallsPage({ searchParams }: { searchParams: Promis
   return (
     <>
       <AutoRefresh seconds={15} />
-      <PageTitle eyebrow="CRM" title="Calls" sub="Every inbound and outbound call with transcript, summary, recording and cost. Updates by itself." />
+      <PageTitle eyebrow="CRM" title="Calls" sub="Every inbound and outbound call with transcript, summary, recording and cost. Updates by itself.">
+        <form method="GET" action="/app/calls" className="flex items-center gap-2">
+          {dir && <input type="hidden" name="dir" value={dir} />}
+          {outcome && <input type="hidden" name="outcome" value={outcome} />}
+          <input type="date" name="date" defaultValue={date ?? ""} aria-label="Filter by date" className="input h-9 w-40 text-xs" />
+          <button type="submit" className="btn btn-sm">Go</button>
+          {date && <Link href={link({ date: "", page: 1 })} className="btn btn-ghost btn-sm">Clear</Link>}
+        </form>
+      </PageTitle>
       <div className="scroll-thin -mx-1 mb-3 flex gap-1.5 overflow-x-auto px-1 py-1">
         <Link href={link({ dir: "", page: 1 })} className={chip(!dir)}>All</Link>
         <Link href={link({ dir: "INBOUND", page: 1 })} className={chip(dir === "INBOUND")}>Inbound</Link>

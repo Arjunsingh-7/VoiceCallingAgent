@@ -267,6 +267,8 @@ model Settings {
   monthlyBudgetUsd Int     @default(100)
   /// Promise in follow-ups: "our team will get back within … hours".
   followUpHours    Int     @default(24)
+  /// When true, all users must sign in with an authenticator app (2FA). Turn off for easy client handover or demos.
+  requireMfa       Boolean @default(true)
 
   /// Voice providers, tried in this order (comma list of vapi, dograh). The next one takes over when one fails.
   providerOrder    String  @default("vapi,dograh") @db.VarChar(40)

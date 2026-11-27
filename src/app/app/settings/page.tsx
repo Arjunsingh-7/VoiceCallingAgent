@@ -64,6 +64,7 @@ export default async function SettingsPage() {
               <Field label="Monthly budget (USD)" hint="Vapi cost; dialer pauses at this"><input name="monthlyBudgetUsd" type="number" min={0} defaultValue={s.monthlyBudgetUsd} className="input" /></Field>
             </div>
             <label className="mt-4 flex items-start gap-2 text-sm font-semibold"><input type="checkbox" name="outboundEnabled" defaultChecked={s.outboundEnabled} className="mt-0.5" /> Automatic outbound calling is on</label>
+            <label className="mt-2 flex items-start gap-2 text-sm font-semibold"><input type="checkbox" name="requireMfa" defaultChecked={s.requireMfa} className="mt-0.5" /> Require 2FA (authenticator app) for sign-in <span className="font-normal text-muted">(uncheck for easy client handover or demo access)</span></label>
 
             <div className="mt-6"><CardHeader title="Voice providers (failover)" sub="Calls go to the first healthy provider; if it runs out of credits or fails, the next one takes over" icon={Shuffle} /></div>
             <div className="grid gap-4 sm:grid-cols-2">

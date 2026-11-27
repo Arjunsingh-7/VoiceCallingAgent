@@ -362,6 +362,7 @@ export async function saveSettings(_p: ActionState, fd: FormData): Promise<Actio
       dograhFromNumberId: d.dograhFromNumberId ? Number(d.dograhFromNumberId) : null,
       outboundEnabled: fd.get("outboundEnabled") === "on",
       inboundRouter: fd.get("inboundRouter") === "on",
+      requireMfa: fd.get("requireMfa") === "on",
     },
   });
   await audit(user.id, "settings.update");

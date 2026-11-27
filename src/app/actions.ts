@@ -82,6 +82,13 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
   const next = safeNext(formData.get("next"));
   const jar = await cookies();
   jar.delete(SESSION_COOKIE);
+  const settings = await prisma.settings.findUnique({ where: { id: 1 }, select: { requireMfa: true } });
+  const mfaRequired = process.env.REQUIRE_MFA !== "false" && (settings?.requireMfa ?? true);
+  if (!mfaRequired) {
+    await startSession(user, true);
+    await completeSignIn(user.id);
+    redirect(next);
+  }
   if (user.mfaEnabledAt) {
     // Password is right — now the authenticator code (5-minute ticket, no session yet).
     jar.set(MFA_COOKIE, await signMfaTicket(String(user.id), user.sessionVersion), mfaCookieOptions);

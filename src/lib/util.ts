@@ -48,11 +48,36 @@ export function minutesIn(timeZone: string, now = new Date()) {
   return (get("hour") % 24) * 60 + get("minute");
 }
 
-/** Start of today (midnight) in the business time zone, as a Date. */
-export function startOfDay(timeZone: string, now = new Date()) {
-  const key = dayKey(now, timeZone);
+/** Start of a specific calendar day ("YYYY-MM-DD") in the business time zone, as a Date. */
+export function startOfDay(timeZone: string, now: Date | string = new Date()) {
+  const ref = typeof now === "string" ? new Date(`${now}T12:00:00Z`) : now;
+  const key = typeof now === "string" ? now : dayKey(ref, timeZone);
   // Offset of the zone at this moment, in minutes.
-  const local = new Date(new Date(now).toLocaleString("en-US", { timeZone }));
-  const offset = Math.round((local.getTime() - now.getTime()) / 60_000);
+  const local = new Date(ref.toLocaleString("en-US", { timeZone }));
+  const offset = Math.round((local.getTime() - ref.getTime()) / 60_000);
   return new Date(Date.parse(`${key}T00:00:00Z`) - offset * 60_000);
+}
+
+/** Exact [start, end) UTC range for a "YYYY-MM-DD" calendar day in the business time zone. */
+export function dayRange(dateStr: string, timeZone = DEFAULT_TZ) {
+  const start = startOfDay(timeZone, dateStr);
+  const nextDay = new Date(Date.parse(`${dateStr}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  const end = startOfDay(timeZone, nextDay);
+  return { start, end };
+}
+
+/** Month metadata and [start, end) UTC range for "YYYY-MM" in the business time zone. */
+export function monthRange(monthStr: string, timeZone = DEFAULT_TZ) {
+  const [y, m] = monthStr.split("-").map(Number);
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const firstStr = `${y}-${String(m).padStart(2, "0")}-01`;
+  const nextY = m === 12 ? y + 1 : y;
+  const nextM = m === 12 ? 1 : m + 1;
+  const nextStr = `${nextY}-${String(nextM).padStart(2, "0")}-01`;
+  const start = startOfDay(timeZone, firstStr);
+  const end = startOfDay(timeZone, nextStr);
+  // 0 = Mon .. 6 = Sun
+  const firstWeekday = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
+  const label = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, 1)));
+  return { year: y, month: m, daysInMonth, firstWeekday, start, end, label };
 }

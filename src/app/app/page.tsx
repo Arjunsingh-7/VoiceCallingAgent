@@ -1,23 +1,30 @@
 import Link from "next/link";
-import { AlarmClock, ArrowRight, CalendarCheck, PhoneCall, PhoneIncoming, PhoneOutgoing, Wallet } from "lucide-react";
+import { AlarmClock, ArrowRight, CalendarCheck, CalendarDays, PhoneCall, PhoneIncoming, PhoneOutgoing, Wallet } from "lucide-react";
 import { requireUser } from "@/lib/auth/guard";
 import { prisma } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
-import { dayKey, duration, formatDateTime, startOfDay, timeAgo, usd } from "@/lib/util";
+import { dayKey, dayRange, duration, formatDate, formatDateTime, monthRange, startOfDay, timeAgo, usd } from "@/lib/util";
 import { AutoRefresh } from "./_components/AutoRefresh";
+import { CallCalendar, type DayCount } from "./_components/CallCalendar";
 import { Avatar, Badge, Card, CardHeader, DIRECTION, Empty, OUTCOME, OutcomeBadge, PageTitle, Stat } from "./_components/ui";
 
-export default async function Dashboard({ searchParams }: { searchParams: Promise<{ denied?: string }> }) {
+export default async function Dashboard({ searchParams }: { searchParams: Promise<{ denied?: string; month?: string; date?: string }> }) {
   await requireUser();
-  const { denied } = await searchParams;
+  const { denied, month: qMonth, date: qDate } = await searchParams;
   const s = await getSettings();
   const now = new Date();
+  const todayKey = dayKey(now, s.timezone);
+  const activeDate = qDate && /^\d{4}-\d{2}-\d{2}$/.test(qDate) ? qDate : todayKey;
+  const activeMonth = qMonth && /^\d{4}-\d{2}$/.test(qMonth) ? qMonth : activeDate.slice(0, 7);
+  const cal = monthRange(activeMonth, s.timezone);
+  const selRange = dayRange(activeDate, s.timezone);
+
   const today = startOfDay(s.timezone, now);
   const weekAgo = new Date(today.getTime() - 6 * 86_400_000);
   const monthStart = new Date(today.getTime() - (Number(new Intl.DateTimeFormat("en-GB", { day: "numeric", timeZone: s.timezone }).format(now)) - 1) * 86_400_000);
   const real = { isTest: false };
 
-  const [callsToday, answeredToday, inboundToday, apptsUpcoming, openTasks, overdue, week, outcomes, recent, nextAppts, spend] = await Promise.all([
+  const [callsToday, answeredToday, inboundToday, apptsUpcoming, openTasks, overdue, week, outcomes, recent, nextAppts, spend, monthCalls, dayCalls] = await Promise.all([
     prisma.call.count({ where: { ...real, startedAt: { gte: today } } }),
     prisma.call.count({ where: { ...real, startedAt: { gte: today }, answeredAt: { not: null } } }),
     prisma.call.count({ where: { ...real, startedAt: { gte: today }, direction: "INBOUND" } }),
@@ -29,7 +36,17 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     prisma.call.findMany({ where: real, orderBy: { startedAt: "desc" }, take: 6, include: { contact: { select: { id: true, name: true, phone: true } } } }),
     prisma.appointment.findMany({ where: { status: "BOOKED", startsAt: { gte: now } }, orderBy: { startsAt: "asc" }, take: 5, include: { contact: { select: { id: true, name: true, phone: true } } } }),
     prisma.call.aggregate({ _sum: { costCents: true }, where: { startedAt: { gte: monthStart } } }),
+    prisma.call.findMany({ where: { startedAt: { gte: cal.start, lt: cal.end } }, select: { startedAt: true, answeredAt: true } }),
+    prisma.call.findMany({ where: { startedAt: { gte: selRange.start, lt: selRange.end } }, orderBy: { startedAt: "desc" }, take: 15, include: { contact: { select: { id: true, name: true, phone: true } } } }),
   ]);
+
+  const calCounts: Record<string, DayCount> = {};
+  for (const c of monthCalls) {
+    const k = dayKey(c.startedAt, s.timezone);
+    const cur = (calCounts[k] ??= { total: 0, answered: 0 });
+    cur.total += 1;
+    if (c.answeredAt) cur.answered += 1;
+  }
 
   const days = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(weekAgo.getTime() + i * 86_400_000 + 12 * 3_600_000);
@@ -97,6 +114,48 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             </ul>
           ) : <Empty>No finished calls this week yet.</Empty>}
           <p className="mt-4 text-xs text-muted">Monthly budget {usd(s.monthlyBudgetUsd * 100)}. The dialer pauses when it is reached.</p>
+        </Card>
+      </div>
+
+      <div className="mt-5 grid gap-5 xl:grid-cols-[380px_minmax(0,1fr)]">
+        <Card>
+          <CardHeader title="Call history calendar" sub="Click any day to inspect call logs" icon={CalendarDays} />
+          <CallCalendar
+            year={cal.year}
+            month={cal.month}
+            monthLabel={cal.label}
+            daysInMonth={cal.daysInMonth}
+            firstWeekday={cal.firstWeekday}
+            selectedDate={activeDate}
+            todayKey={todayKey}
+            counts={calCounts}
+          />
+        </Card>
+        <Card flush>
+          <div className="p-5 pb-0 sm:p-6 sm:pb-0">
+            <CardHeader title={`Calls on ${formatDate(selRange.start, s.timezone)}`} sub={`${dayCalls.length} call${dayCalls.length === 1 ? "" : "s"}`} icon={PhoneCall}>
+              <Link href={`/app/calls?date=${activeDate}`} className="text-sm font-bold text-primary">Open in Calls <ArrowRight size={14} className="inline" /></Link>
+            </CardHeader>
+          </div>
+          {dayCalls.length ? (
+            <ul className="divide-y divide-blue-100/70">
+              {dayCalls.map((c) => (
+                <li key={c.id}>
+                  <Link href={`/app/calls/${c.id}`} className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-white/60 sm:px-6">
+                    <Avatar name={c.contact?.name ?? c.contact?.phone} />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-2 truncate text-sm font-bold">
+                        <span className="truncate">{c.contact?.name || c.contact?.phone || c.toNumber || c.fromNumber || "Browser test"}</span>
+                        {c.isTest && <Badge>test</Badge>}
+                      </span>
+                      <span className="block truncate text-xs text-muted">{DIRECTION[c.direction]} · {formatDateTime(c.startedAt, s.timezone)} · {duration(c.durationSec)}</span>
+                    </span>
+                    <OutcomeBadge outcome={c.outcome} status={c.status} />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : <div className="p-5 sm:p-6"><Empty>No calls recorded on this date.</Empty></div>}
         </Card>
       </div>
 

@@ -16,12 +16,17 @@ export type CurrentUser = { id: number; name: string; email: string; role: RoleV
 export const getSession = cache(async (): Promise<{ user: CurrentUser; state: "full" | "enroll" } | null> => {
   const session = await verifySession((await cookies()).get(SESSION_COOKIE)?.value);
   if (!session) return null;
-  const u = await prisma.user.findUnique({
-    where: { id: Number(session.sub) },
-    select: { id: true, name: true, email: true, role: true, active: true, sessionVersion: true, mfaEnabledAt: true },
-  });
+  const [u, settings] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: Number(session.sub) },
+      select: { id: true, name: true, email: true, role: true, active: true, sessionVersion: true, mfaEnabledAt: true },
+    }),
+    prisma.settings.findUnique({ where: { id: 1 }, select: { requireMfa: true } }),
+  ]);
   if (!u?.active || u.sessionVersion !== session.v) return null;
   const user = { id: u.id, name: u.name, email: u.email, role: u.role };
+  const mfaRequired = process.env.REQUIRE_MFA !== "false" && (settings?.requireMfa ?? true);
+  if (!mfaRequired) return { user, state: "full" };
   if (u.mfaEnabledAt) return session.mfa ? { user, state: "full" } : null;
   return { user, state: "enroll" };
 });
