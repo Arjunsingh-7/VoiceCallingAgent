@@ -23,7 +23,17 @@ from train import MODEL_PATH, train_and_save
 load_dotenv()
 
 app = FastAPI(title="MultiVoice AI Multi-Agent Engine", version="1.0.0")
-client = openai.AsyncOpenAI(api_key=os.getenv("OPENAI_API_KEY", ""))
+_openai_client: openai.AsyncOpenAI | None = None
+
+
+def get_openai_client() -> openai.AsyncOpenAI:
+    global _openai_client
+    key = os.getenv("OPENAI_API_KEY", "").strip()
+    if not key:
+        raise HTTPException(status_code=500, detail="OPENAI_API_KEY is not set")
+    if _openai_client is None:
+        _openai_client = openai.AsyncOpenAI(api_key=key)
+    return _openai_client
 
 INDUSTRY_PROMPTS: dict[str, str] = {
     "REAL_ESTATE": (
@@ -157,7 +167,7 @@ async def chat_completions(request: Request):
         kwargs["tool_choice"] = data["tool_choice"]
 
     async def stream_generator():
-        response = await client.chat.completions.create(**kwargs)
+        response = await get_openai_client().chat.completions.create(**kwargs)
         async for chunk in response:
             choice = chunk.choices[0] if chunk.choices else None
             if not choice:
