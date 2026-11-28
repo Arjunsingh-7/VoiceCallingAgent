@@ -50,6 +50,7 @@ export type IndustryMeta = {
   shortLabel: string;
   tagline: string;
   qualificationFocus: string;
+  keywords: string[];
   starterFaq: string;
 };
 
@@ -58,7 +59,8 @@ export const INDUSTRY_META: Record<IndustryKey, IndustryMeta> = {
     label: "General Business",
     shortLabel: "General",
     tagline: "All-purpose AI receptionist & outbound qualifier",
-    qualificationFocus: "Understand the caller's requirement, answer from the knowledge base, and book an appointment or callback.",
+    qualificationFocus: "Understand the caller's requirement, answer from the knowledge base or general knowledge, and book an appointment or callback.",
+    keywords: ["Ava:4", "MultiVoice:3", "appointment:3", "callback:3", "namaste:3", "kaise:3"],
     starterFaq: `## What services do you offer?
 We provide full customer support, consultation, and appointment scheduling handled by our team.
 
@@ -70,7 +72,8 @@ Our team is available Monday to Saturday from 9:00 AM to 7:00 PM.`,
     shortLabel: "Real Estate",
     tagline: "Property inquiries, budget & BHK qualification, site visits",
     qualificationFocus:
-      "Ask if they are looking to buy or rent, preferred property type (2BHK, 3BHK, villa, plot, commercial), preferred locality, and approximate budget, then offer to book a site visit.",
+      "Ask if they are looking to buy or rent, preferred property type (2BHK, 3BHK, villa, plot, commercial), preferred locality, and approximate budget, then offer to book a site visit. Answer general real estate questions (carpet area, EMI, registration) helpfully.",
+    keywords: ["Ava:4", "2BHK:4", "3BHK:4", "site visit:4", "carpet area:4", "EMI:4", "budget:3", "locality:3"],
     starterFaq: `## What properties are available?
 We offer ready-to-move and under-construction 2BHK, 3BHK apartments, luxury villas, and commercial office spaces across prime city locations.
 
@@ -86,6 +89,7 @@ Yes, our finance desk helps with pre-approved home loans from leading banks at c
     tagline: "Holiday packages, flights, hotels & itinerary callbacks",
     qualificationFocus:
       "Ask for their destination, travel dates, number of travelers (adults and kids), and budget tier, then book a consultation or callback with our travel planner.",
+    keywords: ["Ava:4", "itinerary:4", "visa:4", "honeymoon:4", "package:3", "flight:3", "hotel:3"],
     starterFaq: `## What tour packages do you offer?
 We arrange domestic and international holiday packages including flights, 3-star to 5-star hotels, airport transfers, and guided sightseeing.
 
@@ -100,7 +104,8 @@ Yes, our team handles end-to-end flight ticketing, travel insurance, and tourist
     shortLabel: "Clinic / Doctor",
     tagline: "Patient booking, department triage & clinic timings",
     qualificationFocus:
-      "Politely ask whether it is a new consultation or follow-up, which department or doctor they need, and their preferred date and time, then call book_appointment. Never give medical diagnoses.",
+      "Politely ask whether it is a new consultation or follow-up, which department or doctor they need, and their preferred date and time, then call book_appointment. If they mention urgent emergency symptoms (chest pain, severe bleeding, breathing difficulty), advise calling emergency services immediately and offer human transfer. Never give medical diagnoses.",
+    keywords: ["Ava:4", "appointment:4", "consultation:4", "prescription:4", "doctor:3", "clinic:3", "emergency:4"],
     starterFaq: `## What are the clinic consultation hours?
 Our clinic is open Monday to Saturday from 9:00 AM to 2:00 PM and 5:00 PM to 8:30 PM. Emergency care is available on call.
 
@@ -116,6 +121,7 @@ Please bring any previous prescriptions, recent lab reports, and a valid photo I
     tagline: "AC repair, plumbing, electrician, cleaning & home visits",
     qualificationFocus:
       "Ask what home service they need (AC service, plumbing, electrical, deep cleaning, appliance repair), their area/city, and preferred time slot, then book a technician visit.",
+    keywords: ["Ava:4", "AC repair:4", "plumbing:4", "electrician:4", "technician:4", "cleaning:3", "warranty:3"],
     starterFaq: `## What home services do you provide?
 We provide verified professionals for AC servicing and repair, plumbing, electrical work, carpentry, and deep home cleaning.
 
@@ -131,6 +137,7 @@ Same-day slots are usually available within 2 to 4 hours depending on your local
     tagline: "On-site technician dispatch, AMC maintenance & quotes",
     qualificationFocus:
       "Collect the equipment or site issue, customer company/address, urgency level, and book a field engineer visit slot.",
+    keywords: ["Ava:4", "AMC:4", "dispatch:4", "engineer:4", "maintenance:4", "inspection:3"],
     starterFaq: `## What does field service cover?
 Our certified field engineers handle on-site installation, preventive maintenance, AMC inspections, and urgent breakdown repairs.
 
@@ -146,6 +153,7 @@ Inspection charges are adjusted against the final repair invoice once you approv
     tagline: "Lead qualification, SEO/Ads discovery calls & retainers",
     qualificationFocus:
       "Ask about their business, main growth goal (leads, SEO, Meta/Google Ads, social media), and approximate monthly marketing budget, then book a 15-minute discovery call.",
+    keywords: ["Ava:4", "SEO:4", "Google Ads:4", "Meta Ads:4", "retainer:4", "discovery call:4", "ROI:4"],
     starterFaq: `## What services does your marketing agency offer?
 We specialize in performance marketing (Google & Meta Ads), SEO, social media management, website conversion optimization, and AI lead automation.
 
@@ -181,10 +189,10 @@ ${lang.promptRule}
 [Industry Focus — ${ind.label}]
 - ${ind.qualificationFocus}
 
-[How to answer questions — fast and direct]
-- For ANY question about services, pricing, policies, or FAQs, call \`search_knowledge\` straight away without saying "let me check a moment".
-- Answer directly in 1 or 2 short sentences using the returned passage, in the caller's language.
-- If \`search_knowledge\` returns found=false, never guess business prices or availability. Say our team will confirm and call \`create_follow_up\` with the exact question.
+[Hybrid Knowledge — Answer ALL Questions Smoothly]
+- For general or industry-knowledge questions (concepts, definitions, how things work), answer directly and helpfully in 1 or 2 short sentences right away without making the caller wait.
+- For specific questions about ${opts.businessName} (company prices, packages, listings, clinic hours, policies), call \`search_knowledge\` straight away without saying "let me check a moment".
+- If \`search_knowledge\` returns found=false: if it is a general question, answer helpfully from general knowledge; only if it is a private business-specific quote/availability, never guess — say our team will confirm and call \`create_follow_up\`.
 
 [Who you are talking to]
 - Name: {{customerName}} (may be empty). Company: {{company}}. City: {{city}}.

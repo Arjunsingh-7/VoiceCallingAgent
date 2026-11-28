@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, CalendarCheck, NotebookPen, Phone, PhoneCall } from "lucide-react";
+import { ArrowLeft, CalendarCheck, MessageCircle, NotebookPen, Phone, PhoneCall } from "lucide-react";
 import { requireUser } from "@/lib/auth/guard";
 import { prisma } from "@/lib/db";
 import { formatPhone } from "@/lib/phone";
@@ -51,11 +51,21 @@ export default async function ContactPage({ params }: { params: Promise<{ id: st
             {c.tags.map((t) => <Badge key={t} tone="sky">#{t}</Badge>)}
           </div>
         </div>
-        {canEdit && !dnc && c.status !== "DNC" && (
-          <ActionForm action={callNow} inline submit="Call now" pendingText="Calling…" icon={<Phone size={14} />} className="flex flex-wrap items-center gap-2">
-            <input type="hidden" name="id" value={c.id} />
-          </ActionForm>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={`https://wa.me/${c.phone.replace(/\D/g, "")}?text=${encodeURIComponent(`Hi ${c.name || ""}, thank you for speaking with ${s.businessName}! Following up on our recent call.`)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-ghost btn-sm"
+          >
+            <MessageCircle size={14} /> WhatsApp
+          </a>
+          {canEdit && !dnc && c.status !== "DNC" && (
+            <ActionForm action={callNow} inline submit="Call now" pendingText="Calling…" icon={<Phone size={14} />} className="flex flex-wrap items-center gap-2">
+              <input type="hidden" name="id" value={c.id} />
+            </ActionForm>
+          )}
+        </div>
       </div>
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">

@@ -409,6 +409,7 @@ export async function syncIndustryToVapi(_p: ActionState, fd: FormData): Promise
           model: "nova-2",
           language: langMeta.deepgramLang,
           smartFormat: true,
+          keywords: INDUSTRY_META[industry].keywords,
         },
         model: {
           provider: existing.model?.provider || "openai",

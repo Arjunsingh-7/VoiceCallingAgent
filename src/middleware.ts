@@ -6,7 +6,7 @@ import { SESSION_COOKIE, verifySession } from "@/lib/auth/session";
  * Provider webhooks (Vapi, Dograh, Twilio) and the dialer tick check their own secrets / signatures.
  */
 const SELF_AUTH_API = ["/api/vapi/webhook", "/api/dialer/tick", "/api/health", "/api/twilio/voice", "/api/dograh/webhook"];
-const SELF_AUTH_PREFIX = ["/api/dograh/tools/"];
+const SELF_AUTH_PREFIX = ["/api/dograh/tools/", "/api/demo/"];
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;

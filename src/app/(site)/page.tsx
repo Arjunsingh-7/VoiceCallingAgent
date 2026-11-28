@@ -1,9 +1,9 @@
 import Link from "next/link";
 import {
-  ArrowRight, BookOpen, Building2, CalendarCheck, Check, CheckCircle2, GraduationCap, HeartPulse, Home as HomeIcon, Landmark, PhoneIncoming,
+  ArrowRight, BookOpen, Building2, CalendarCheck, CheckCircle2, GraduationCap, HeartPulse, Home as HomeIcon, Landmark, PhoneIncoming,
   PhoneOutgoing, ShoppingBag, Wrench,
 } from "lucide-react";
-import { LogoMark } from "@/components/Logo";
+import { VoiceOrbDemo } from "@/components/VoiceOrbDemo";
 import { PAGES, breadcrumb, pageMetadata } from "@/lib/seo";
 import { siteUrl } from "@/lib/site";
 import { JsonLd, SiteFooter, SiteHeader } from "./_ui";
@@ -104,25 +104,7 @@ export default function Home() {
             </div>
 
             <div className="relative">
-              <div className="rounded-[1.6rem] border border-blue-100 bg-white p-5 shadow-[0_40px_80px_-40px_rgb(15_42_107/0.45)] sm:p-6">
-                <div className="flex items-center justify-between border-b border-blue-50 pb-4">
-                  <span className="flex items-center gap-2.5 text-sm font-bold"><LogoMark size={30} /> Incoming call</span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" /> Live 00:42</span>
-                </div>
-                <ol className="mt-4 space-y-2.5 text-sm">
-                  <li className="ml-auto max-w-[85%] rounded-2xl rounded-br-md bg-primary px-4 py-2.5 text-white">What is Java, and is your course good for beginners?</li>
-                  <li className="max-w-[90%] rounded-2xl rounded-bl-md bg-[#f2f6ff] px-4 py-2.5 text-ink">Java is an object-oriented programming language used worldwide for app development. Our course starts from zero, so beginners are welcome.</li>
-                  <li className="ml-auto max-w-[85%] rounded-2xl rounded-br-md bg-primary px-4 py-2.5 text-white">Great. Can someone call me on Friday morning?</li>
-                </ol>
-                <div className="mt-4 grid grid-cols-2 gap-2.5 text-xs font-bold">
-                  <span className="flex items-center gap-2 rounded-xl bg-violet-50 px-3 py-2.5 text-violet-800"><CalendarCheck size={15} /> Callback Fri 11:00</span>
-                  <span className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 text-emerald-800"><Check size={15} /> Saved to CRM</span>
-                </div>
-              </div>
-              <div className="absolute -bottom-6 -left-4 hidden rounded-2xl border border-blue-100 bg-white px-4 py-3 shadow-xl sm:block">
-                <p className="text-[0.7rem] font-bold uppercase tracking-wider text-muted">Knowledge lookup</p>
-                <p className="digits text-xl">19 ms</p>
-              </div>
+              <VoiceOrbDemo publicKey={process.env.NEXT_PUBLIC_VAPI_PUBLIC_KEY ?? ""} />
             </div>
           </div>
         </section>

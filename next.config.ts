@@ -48,6 +48,8 @@ const nextConfig: NextConfig = {
     return [
       // Later entries override earlier ones for the same header.
       { source: "/:path*", headers: [...common, { key: "Content-Security-Policy", value: csp(false) }, { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=()" }] },
+      // Public homepage hosts the live interactive Voice Orb demo widget.
+      { source: "/", headers: [{ key: "Content-Security-Policy", value: csp(true) }, { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=(self)" }] },
       // Authenticated portal uses client-side navigation to /app/test-call, so allow voice CSP & mic across /app.
       { source: "/app", headers: [...noindex, ...noStore, { key: "Content-Security-Policy", value: csp(true) }, { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=(self)" }] },
       { source: "/app/:path*", headers: [...noindex, ...noStore, { key: "Content-Security-Policy", value: csp(true) }, { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=(self)" }] },
