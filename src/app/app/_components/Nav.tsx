@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  AlarmClock, BookOpen, CalendarCheck, Headset, LayoutDashboard, Megaphone, Menu, PhoneCall, ShieldCheck, SlidersHorizontal, Users, X,
+  AlarmClock, BookOpen, Bot, CalendarCheck, Headset, LayoutDashboard, Megaphone, Menu, PhoneCall, ShieldCheck, SlidersHorizontal, Users, X,
   type LucideIcon,
 } from "lucide-react";
 import { Logo } from "@/components/Logo";
@@ -40,6 +40,7 @@ export function Nav({ canManage, isAdmin, openTasks, user, footer }: { canManage
     {
       title: "Agent",
       items: [
+        { href: "/app/agents", label: "Agents", icon: Bot },
         { href: "/app/test-call", label: "Test call", icon: Headset },
         ...(canManage ? [{ href: "/app/campaigns", label: "Campaigns", icon: Megaphone }] : []),
         { href: "/app/knowledge", label: "Knowledge", icon: BookOpen },

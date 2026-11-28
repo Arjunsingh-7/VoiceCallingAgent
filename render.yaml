@@ -1,0 +1,38 @@
+# Render Blueprint: deploy Python AI Engine, Go Gateway, and Rust Search Core natively (no Docker required).
+# Docs: https://render.com/docs/blueprint-spec
+
+services:
+  - type: web
+    name: multivoice-ai-python
+    runtime: python
+    rootDir: services/real-estate-agent
+    buildCommand: pip install -r requirements.txt && python train.py
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: OPENAI_API_KEY
+        sync: false
+
+  - type: web
+    name: multivoice-gateway-go
+    runtime: go
+    rootDir: services/calling-agent-go
+    buildCommand: go build -o server .
+    startCommand: ./server
+    healthCheckPath: /health
+    envVars:
+      - key: APP_URL
+        value: https://multi-voice.vercel.app
+      - key: AI_ENGINE_URL
+        fromService:
+          name: multivoice-ai-python
+          type: web
+          property: hostport
+
+  - type: web
+    name: multivoice-search-rust
+    runtime: rust
+    rootDir: services/search-rust
+    buildCommand: cargo build --release
+    startCommand: ./target/release/multivoice_search_rust
+    healthCheckPath: /health
