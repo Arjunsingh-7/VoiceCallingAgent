@@ -16,86 +16,21 @@ const NON_FATAL_VAPI_ERRORS = new Set(["audio-processing-setup-error", "audio-ob
  */
 export function TestCall({ publicKey, assistantId, variables }: { publicKey: string; assistantId: string; variables: Record<string, string> }) {
   const vapi = useRef<Vapi | null>(null);
-  const micStream = useRef<MediaStream | null>(null);
-  const audioCtx = useRef<AudioContext | null>(null);
-  const rafId = useRef<number>(0);
-
   const [state, setState] = useState<"idle" | "connecting" | "live" | "ended">("idle");
   const [lines, setLines] = useState<Line[]>([]);
   const [speaking, setSpeaking] = useState(false);
   const [muted, setMuted] = useState(false);
   const [level, setLevel] = useState(0);
-  const [micLevel, setMicLevel] = useState(0);
   const [mics, setMics] = useState<MicDevice[]>([]);
   const [selectedMic, setSelectedMic] = useState("");
   const [error, setError] = useState("");
   const [seconds, setSeconds] = useState(0);
   const box = useRef<HTMLOListElement>(null);
 
-  function stopMicMonitor() {
-    if (rafId.current) cancelAnimationFrame(rafId.current);
-    rafId.current = 0;
-    micStream.current?.getTracks().forEach((t) => t.stop());
-    micStream.current = null;
-    if (audioCtx.current) {
-      void audioCtx.current.close().catch(() => undefined);
-      audioCtx.current = null;
-    }
-    setMicLevel(0);
-  }
-
-  async function startMicMonitor(deviceId?: string) {
-    stopMicMonitor();
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: deviceId ? { deviceId: { exact: deviceId } } : true,
-      });
-      micStream.current = stream;
-
-      // Refresh device labels now that permission is granted.
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const inputs = devices
-        .filter((d) => d.kind === "audioinput")
-        .map((d, i) => ({ deviceId: d.deviceId, label: d.label || `Microphone ${i + 1}` }));
-      setMics(inputs);
-      if (!deviceId && inputs.length > 0) {
-        const activeId = stream.getAudioTracks()[0]?.getSettings().deviceId;
-        setSelectedMic(activeId || inputs[0].deviceId);
-      }
-
-      const ctx = new AudioContext();
-      audioCtx.current = ctx;
-      const src = ctx.createMediaStreamSource(stream);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-      src.connect(analyser);
-      const data = new Uint8Array(analyser.frequencyBinCount);
-
-      const sample = () => {
-        analyser.getByteFrequencyData(data);
-        let sum = 0;
-        for (let i = 0; i < data.length; i++) sum += data[i];
-        const avg = sum / data.length / 255;
-        setMicLevel(Math.min(1, avg * 3.5));
-        rafId.current = requestAnimationFrame(sample);
-      };
-      rafId.current = requestAnimationFrame(sample);
-      return stream.getAudioTracks()[0]?.getSettings().deviceId || deviceId || "";
-    } catch (err) {
-      throw new Error(
-        err instanceof Error && err.name === "NotAllowedError"
-          ? "Microphone permission denied. Click the icon on the left of the address bar and set Microphone to Allow."
-          : "Could not access microphone. Check that a mic is plugged in and enabled in Windows Settings.",
-      );
-    }
-  }
-
   useEffect(() => {
     return () => {
-      stopMicMonitor();
       void vapi.current?.stop();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -114,7 +49,6 @@ export function TestCall({ publicKey, assistantId, variables }: { publicKey: str
     setSelectedMic(nextId);
     if (state === "live" || state === "connecting") {
       try {
-        await startMicMonitor(nextId);
         await vapi.current?.setInputDevicesAsync({ audioDeviceId: nextId });
       } catch (e) {
         setError(e instanceof Error ? e.message : "Could not switch microphone.");
@@ -129,7 +63,18 @@ export function TestCall({ publicKey, assistantId, variables }: { publicKey: str
     setMuted(false);
     setState("connecting");
     try {
-      const activeMicId = await startMicMonitor(selectedMic || undefined);
+      // Check mic permission cleanly and release the probe stream immediately so Daily/Vapi owns the mic exclusively.
+      const probe = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const inputs = devices
+        .filter((d) => d.kind === "audioinput")
+        .map((d, i) => ({ deviceId: d.deviceId, label: d.label || `Microphone ${i + 1}` }));
+      setMics(inputs);
+      if (!selectedMic && inputs.length > 0) {
+        const activeId = probe.getAudioTracks()[0]?.getSettings().deviceId;
+        setSelectedMic(activeId || inputs[0].deviceId);
+      }
+      probe.getTracks().forEach((t) => t.stop());
 
       if (!vapi.current) {
         // Loaded only when needed, so the rest of the portal stays light.
@@ -141,7 +86,6 @@ export function TestCall({ publicKey, assistantId, variables }: { publicKey: str
           setState("ended");
           setSpeaking(false);
           setLevel(0);
-          stopMicMonitor();
         });
         v.on("speech-start", () => {
           setState("live");
@@ -151,19 +95,21 @@ export function TestCall({ publicKey, assistantId, variables }: { publicKey: str
         v.on("volume-level", (l: number) => setLevel(l));
         v.on("error", (e: unknown) => {
           console.error("Vapi client error:", e);
-          const errObj = e as { error?: { message?: string } | string; message?: string; type?: string };
+          const errObj = e as {
+            error?: { message?: string; errorMsg?: string; msg?: string } | string;
+            message?: string;
+            errorMsg?: string;
+            type?: string;
+          };
           if (errObj?.type && NON_FATAL_VAPI_ERRORS.has(errObj.type)) return;
-          const rawMsg =
-            (typeof errObj?.error === "object" ? errObj?.error?.message : errObj?.error) ??
-            errObj?.message ??
-            (errObj?.type ? `Vapi error (${errObj.type})` : null);
-          setError(
-            typeof rawMsg === "string" && rawMsg.length > 0
-              ? rawMsg
-              : "Microphone access failed. Please allow microphone permission in your browser.",
-          );
+          const nested = typeof errObj?.error === "object" && errObj.error ? errObj.error.message ?? errObj.error.errorMsg ?? errObj.error.msg : errObj?.error;
+          const rawMsg = nested ?? errObj?.message ?? errObj?.errorMsg ?? (errObj?.type ? `Call ended (${errObj.type})` : null);
+          if (rawMsg === "Meeting has ended") {
+            setError("Call ended due to silence or connection close. Make sure your Windows microphone is not muted.");
+          } else {
+            setError(typeof rawMsg === "string" && rawMsg.length > 0 ? rawMsg : "The call ended unexpectedly.");
+          }
           setState("ended");
-          stopMicMonitor();
         });
         v.on("message", (m: { type?: string; role?: string; transcript?: string; transcriptType?: string }) => {
           if (m.type !== "transcript" || !m.transcript || (m.role !== "assistant" && m.role !== "user")) return;
@@ -171,7 +117,6 @@ export function TestCall({ publicKey, assistantId, variables }: { publicKey: str
           const line: Line = { role: m.role, text: m.transcript, final: m.transcriptType === "final" };
           setLines((prev) => {
             const last = prev[prev.length - 1];
-            // Partial transcripts replace the line being spoken; a final one closes it.
             if (last && !last.final && last.role === line.role) return [...prev.slice(0, -1), line];
             return [...prev, line];
           });
@@ -180,15 +125,15 @@ export function TestCall({ publicKey, assistantId, variables }: { publicKey: str
       }
 
       const call = await vapi.current.start(assistantId, { variableValues: variables });
-      if (call) {
-        setState((s) => (s === "connecting" ? "live" : s));
-        if (activeMicId) {
-          void vapi.current.setInputDevicesAsync({ audioDeviceId: activeMicId }).catch(() => undefined);
-        }
-      }
+      if (call) setState((s) => (s === "connecting" ? "live" : s));
     } catch (e) {
-      stopMicMonitor();
-      setError(e instanceof Error ? e.message : "Could not start the call.");
+      setError(
+        e instanceof Error && e.name === "NotAllowedError"
+          ? "Microphone permission denied. Click the icon on the left of the address bar and allow Microphone."
+          : e instanceof Error
+            ? e.message
+            : "Could not start the call.",
+      );
       setState("idle");
     }
   }
@@ -209,32 +154,20 @@ export function TestCall({ publicKey, assistantId, variables }: { publicKey: str
         <p className="mt-5 text-lg font-extrabold">{state === "idle" ? "Ready" : state === "connecting" ? "Connecting…" : live ? (speaking ? "Agent speaking" : "Listening…") : "Call ended"}</p>
         <p className="digits mt-1 text-white/85">{live || state === "ended" ? mm : "—"}</p>
 
-        {(live || state === "connecting") && (
-          <div className="mx-auto mt-4 max-w-[240px] space-y-2 text-left">
-            <div className="flex items-center justify-between text-[0.72rem] font-semibold text-white/80">
-              <span>Your mic level</span>
-              <span>{muted ? "Muted" : micLevel > 0.04 ? "Receiving audio" : "No voice detected"}</span>
-            </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/20">
-              <div
-                className="h-full rounded-full bg-emerald-300 transition-all duration-75"
-                style={{ width: `${muted ? 0 : Math.round(micLevel * 100)}%` }}
-              />
-            </div>
-            {mics.length > 1 && (
-              <select
-                aria-label="Select microphone"
-                value={selectedMic}
-                onChange={(e) => void onMicChange(e.target.value)}
-                className="w-full rounded-xl bg-white/15 px-2.5 py-1.5 text-xs font-medium text-white outline-none ring-1 ring-white/25"
-              >
-                {mics.map((m) => (
-                  <option key={m.deviceId} value={m.deviceId} className="text-slate-900">
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-            )}
+        {(live || state === "connecting") && mics.length > 1 && (
+          <div className="mx-auto mt-4 max-w-[240px] text-left">
+            <select
+              aria-label="Select microphone"
+              value={selectedMic}
+              onChange={(e) => void onMicChange(e.target.value)}
+              className="w-full rounded-xl bg-white/15 px-2.5 py-1.5 text-xs font-medium text-white outline-none ring-1 ring-white/25"
+            >
+              {mics.map((m) => (
+                <option key={m.deviceId} value={m.deviceId} className="text-slate-900">
+                  {m.label}
+                </option>
+              ))}
+            </select>
           </div>
         )}
 

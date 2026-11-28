@@ -82,7 +82,8 @@ export function VoiceOrbDemo({ publicKey }: { publicKey: string }) {
     setCallState("connecting");
     setVoiceCaption("");
     try {
-      await navigator.mediaDevices.getUserMedia({ audio: true });
+      const probe = await navigator.mediaDevices.getUserMedia({ audio: true });
+      probe.getTracks().forEach((t) => t.stop());
       if (!vapi.current) {
         const { default: VapiClient } = await import("@vapi-ai/web");
         const v = new VapiClient(publicKey, undefined, { avoidEval: true });
