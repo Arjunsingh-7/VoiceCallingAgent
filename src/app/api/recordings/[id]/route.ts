@@ -58,10 +58,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   let upstream: Response | null;
   try {
     upstream = await fetchRecording(url, rangeHeader);
-  } catch {
-    return NextResponse.json({ error: "Recording unavailable" }, { status: 502 });
+  } catch (e) {
+    return NextResponse.json({ error: "Recording unavailable", detail: e instanceof Error ? e.message : "fetch failed" }, { status: 502 });
   }
-  if (!upstream || !upstream.ok || !upstream.body) return NextResponse.json({ error: "Recording unavailable" }, { status: 502 });
+  if (!upstream) return NextResponse.json({ error: "Recording unavailable", detail: "redirect blocked" }, { status: 502 });
+  if (!upstream.ok || !upstream.body) return NextResponse.json({ error: "Recording unavailable", upstreamStatus: upstream.status }, { status: 502 });
   const length = Number(upstream.headers.get("content-length") ?? 0);
   if (length > MAX_BYTES) return NextResponse.json({ error: "Recording too large" }, { status: 413 });
 

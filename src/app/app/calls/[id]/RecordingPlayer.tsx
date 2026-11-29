@@ -56,7 +56,18 @@ export function RecordingPlayer({ callId }: { callId: number }) {
       const onTheme = () => { if (box.current) instance?.setOptions(waveColors(box.current)); };
       window.addEventListener("mv-theme", onTheme);
       offTheme = () => window.removeEventListener("mv-theme", onTheme);
-      instance.on("error", () => setError("The recording could not be loaded. It may have expired at the provider."));
+      instance.on("error", async () => {
+        try {
+          const r = await fetch(src, { method: "HEAD" });
+          if (!r.ok) {
+            setError(`The recording could not be loaded (HTTP ${r.status}). It may have expired at the provider.`);
+            return;
+          }
+        } catch {
+          // ignore probe error
+        }
+        setError("The recording waveform could not be rendered.");
+      });
     })();
     return () => {
       alive = false;
