@@ -58,9 +58,11 @@ export function RecordingPlayer({ callId }: { callId: number }) {
       offTheme = () => window.removeEventListener("mv-theme", onTheme);
       instance.on("error", async () => {
         try {
-          const r = await fetch(src, { method: "HEAD" });
+          const r = await fetch(src);
           if (!r.ok) {
-            setError(`The recording could not be loaded (HTTP ${r.status}). It may have expired at the provider.`);
+            const j = (await r.json().catch(() => null)) as { upstreamStatus?: number; detail?: string } | null;
+            const extra = j?.upstreamStatus ? ` · upstream ${j.upstreamStatus}` : j?.detail ? ` · ${j.detail}` : "";
+            setError(`The recording could not be loaded (HTTP ${r.status}${extra}). It may have expired at the provider.`);
             return;
           }
         } catch {

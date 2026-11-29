@@ -1,6 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getUser } from "@/lib/auth/guard";
+import { prisma } from "@/lib/db";
+import { orgKeys } from "@/lib/org";
+import { getSettings } from "@/lib/settings";
 import { forOrg } from "@/lib/tenant";
+import { vapiApi } from "@/lib/vapi";
 
 /**
  * Same-origin proxy for a call recording (the page's CSP only allows connections to this site, and the
@@ -44,23 +48,67 @@ async function fetchRecording(startUrl: URL, rangeHeader: Record<string, string>
   return null;
 }
 
+type VapiCallPayload = {
+  recordingUrl?: string;
+  artifact?: { recordingUrl?: string; recording?: { mono?: { combinedUrl?: string }; stereoUrl?: string; url?: string } };
+};
+
+async function refreshVapiRecordingUrl(orgId: number, externalId: string): Promise<string | null> {
+  const [org, s] = await Promise.all([prisma.organization.findUnique({ where: { id: orgId } }), getSettings(orgId)]);
+  if (!org) return null;
+  const apiKey = orgKeys(org, s).vapiApiKey;
+  if (!apiKey) return null;
+  const data = await vapiApi<VapiCallPayload>(apiKey, "GET", `/call/${encodeURIComponent(externalId)}`);
+  const candidates = [
+    data.artifact?.recordingUrl,
+    data.recordingUrl,
+    data.artifact?.recording?.mono?.combinedUrl,
+    data.artifact?.recording?.stereoUrl,
+    data.artifact?.recording?.url,
+  ];
+  return candidates.find((u): u is string => typeof u === "string" && /^https:\/\//.test(u)) ?? null;
+}
+
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const user = await getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const id = Number((await params).id);
   if (!Number.isSafeInteger(id) || id <= 0) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  const call = await forOrg(user.orgId).call.findUnique({ where: { id }, select: { recordingUrl: true } });
+  const call = await forOrg(user.orgId).call.findUnique({
+    where: { id },
+    select: { recordingUrl: true, provider: true, externalId: true },
+  });
   const url = call?.recordingUrl ? safeUrl(call.recordingUrl) : null;
   if (!url) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const range = req.headers.get("range");
   const rangeHeader: Record<string, string> = range && /^bytes=\d*-\d*$/.test(range) ? { Range: range } : {};
-  let upstream: Response | null;
+  let upstream: Response | null = null;
+  let fetchErr: string | null = null;
   try {
     upstream = await fetchRecording(url, rangeHeader);
   } catch (e) {
-    return NextResponse.json({ error: "Recording unavailable", detail: e instanceof Error ? e.message : "fetch failed" }, { status: 502 });
+    fetchErr = e instanceof Error ? e.message : "fetch failed";
   }
+
+  // If the stored signed URL expired (or was truncated/rejected), ask Vapi for a fresh recording URL.
+  if ((!upstream || !upstream.ok) && call?.provider === "vapi" && call.externalId) {
+    try {
+      const fresh = await refreshVapiRecordingUrl(user.orgId, call.externalId);
+      const freshUrl = fresh ? safeUrl(fresh) : null;
+      if (freshUrl) {
+        if (fresh && fresh.length <= 600 && fresh !== call.recordingUrl) {
+          await forOrg(user.orgId).call.update({ where: { id }, data: { recordingUrl: fresh } }).catch(() => {});
+        }
+        upstream = await fetchRecording(freshUrl, rangeHeader);
+        fetchErr = null;
+      }
+    } catch (e) {
+      fetchErr = e instanceof Error ? e.message : fetchErr;
+    }
+  }
+
+  if (fetchErr && !upstream) return NextResponse.json({ error: "Recording unavailable", detail: fetchErr }, { status: 502 });
   if (!upstream) return NextResponse.json({ error: "Recording unavailable", detail: "redirect blocked" }, { status: 502 });
   if (!upstream.ok || !upstream.body) return NextResponse.json({ error: "Recording unavailable", upstreamStatus: upstream.status }, { status: 502 });
   const length = Number(upstream.headers.get("content-length") ?? 0);
