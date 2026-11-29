@@ -79,8 +79,10 @@ export function TestCall({
         v.on("speech-end", () => setSpeaking(false));
         v.on("volume-level", (l: number) => setLevel(l));
         v.on("error", (e: unknown) => {
-          const msg = (e as { error?: { message?: string }; message?: string })?.error?.message ?? (e as { message?: string })?.message;
-          setError(typeof msg === "string" ? msg : "The call failed. Check the Vapi public key, the assistant and microphone permission.");
+          console.error("[vapi test-call error]", e);
+          const err = e as { errorMsg?: string; error?: { message?: string; msg?: string }; message?: string };
+          const msg = err?.error?.message ?? err?.error?.msg ?? err?.errorMsg ?? err?.message;
+          setError(typeof msg === "string" && msg ? msg : "The call failed. Check the Vapi public key, the assistant and microphone permission.");
           setState("ended");
         });
         v.on("message", (m: { type?: string; role?: string; transcript?: string; transcriptType?: string }) => {
