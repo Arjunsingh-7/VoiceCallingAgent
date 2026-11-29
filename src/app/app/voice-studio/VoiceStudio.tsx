@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, CircleCheck, Pause, Play, Sparkles } from "lucide-react";
+import { Check, CircleCheck, Loader2, Pause, Play, Sparkles } from "lucide-react";
 import type Vapi from "@vapi-ai/web";
 import { buildVoice, type AgentSettings } from "@/lib/agent-config";
 import { cn } from "@/lib/util";
@@ -14,10 +14,11 @@ type Current = { provider: string; voiceId: string; voiceModel: string | null };
 
 const SAMPLE_SECONDS = 8;
 
-/** The sample line in the agent's language (gender-neutral Hindi, so it fits every voice). */
-function sampleLine(s: AgentSettings) {
-  if (s.language === "en") return `Hi, thanks for calling ${s.businessName}, this is ${s.agentName}. How can I help you today?`;
-  return `नमस्ते! ${s.businessName} में आपका स्वागत है, मेरा नाम ${s.agentName} है। बताइए, आज मैं आपकी क्या मदद करूँ?`;
+/** The sample line in the agent's language, using the selected voice's own name when available. */
+function sampleLine(s: AgentSettings, voiceName?: string) {
+  const name = voiceName?.trim() || s.agentName;
+  if (s.language === "en") return `Hi, thanks for calling ${s.businessName}, this is ${name}. How can I help you today?`;
+  return `नमस्ते! ${s.businessName} में आपका स्वागत है, मेरा नाम ${name} है। बताइए, आज मैं आपकी क्या मदद करूँ?`;
 }
 
 /** Decorative waveform: muted bars, lime when this voice is selected or playing. */
@@ -44,7 +45,9 @@ export function VoiceStudio({
   const audio = useRef<HTMLAudioElement | null>(null);
   const [sarvamModel, setSarvamModel] = useState(current.provider === "sarvam" && current.voiceModel && sarvamModels.some((m) => m.id === current.voiceModel) ? current.voiceModel : sarvamModels[0]?.id ?? "");
   const timer = useRef<number | null>(null);
+  const vapiMod = useRef<typeof import("@vapi-ai/web") | null>(null);
   const [playing, setPlaying] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState("");
   const [state, save, saving] = useActionState(saveVoice, undefined);
@@ -61,29 +64,36 @@ export function VoiceStudio({
     audio.current = null;
     if (a) { a.pause(); a.src = ""; }
     setPlaying(null);
+    setConnecting(null);
     setProgress(0);
   };
-  useEffect(() => () => stopAll(), []);
+  useEffect(() => {
+    if (publicKey) void import("@vapi-ai/web").then((m) => { vapiMod.current = m; }).catch(() => {});
+    return () => stopAll();
+  }, [publicKey]);
 
   /** A real sample: a short Vapi web call with an inline assistant that only says its first line. */
-  async function play(key: string, voice: { provider: string; voiceId: string; voiceModel?: string | null }) {
+  async function play(key: string, voice: { provider: string; voiceId: string; voiceModel?: string | null; name?: string }) {
     if (playing === key) return stopAll();
     stopAll();
     setError("");
     if (!publicKey) return setError("Save your Vapi public key on the Connections page to play samples.");
     if (!voice.voiceId) return setError("Enter the voice id first.");
     setPlaying(key);
+    setConnecting(key);
     try {
-      const { default: VapiClient } = await import("@vapi-ai/web");
+      const { default: VapiClient } = vapiMod.current ?? (await import("@vapi-ai/web"));
       const v = new VapiClient(publicKey, undefined, { avoidEval: true });
       vapi.current = v;
       let spoke = false;
       v.on("call-start", () => {
+        if (vapi.current !== v) return;
+        setConnecting(null);
         v.setMuted(true);
         const started = Date.now();
         timer.current = window.setInterval(() => setProgress(Math.min(100, ((Date.now() - started) / (SAMPLE_SECONDS * 1000)) * 100)), 120);
       });
-      v.on("speech-start", () => { spoke = true; });
+      v.on("speech-start", () => { spoke = true; setConnecting(null); });
       v.on("speech-end", () => { if (spoke && vapi.current === v) stopAll(); });
       v.on("call-end", () => { if (vapi.current === v) stopAll(); });
       v.on("error", (e: unknown) => {
@@ -92,7 +102,7 @@ export function VoiceStudio({
         if (vapi.current === v) stopAll();
       });
       const assistant = {
-        firstMessage: sampleLine(settings),
+        firstMessage: sampleLine(settings, voice.name),
         firstMessageMode: "assistant-speaks-first",
         model: { provider: "openai", model: "gpt-4o-mini", messages: [{ role: "system", content: "Say only your first message." }] },
         voice: buildVoice({ ...settings, voiceProvider: voice.provider, voiceId: voice.voiceId, voiceModel: voice.voiceModel ?? null }),
@@ -114,7 +124,9 @@ export function VoiceStudio({
     setError("");
     if (!sarvamReady) return setError("Save your Sarvam key on the Connections page to play Sarvam voices.");
     setPlaying(key);
+    setConnecting(key);
     const r = await sarvamSample({ agentId, speaker, model: sarvamModel });
+    setConnecting(null);
     if (!r.wav) {
       setError(r.error ?? "Could not play the sample.");
       return stopAll();
@@ -146,15 +158,15 @@ export function VoiceStudio({
       </form>
     );
 
-  const playButton = ({ k, voice, label }: { k: string; voice: { provider: string; voiceId: string; voiceModel?: string | null }; label: string }) => (
+  const playButton = ({ k, voice, label }: { k: string; voice: { provider: string; voiceId: string; voiceModel?: string | null; name?: string }; label: string }) => (
     <button
       type="button"
-      onClick={() => void play(k, voice)}
+      onClick={() => void play(k, { ...voice, name: voice.name ?? label })}
       disabled={!publicKey}
       aria-label={playing === k ? `Stop ${label}` : `Play a sample of ${label}`}
       className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-primary text-on-primary transition-colors hover:bg-primary-strong disabled:opacity-40"
     >
-      {playing === k ? <Pause size={18} /> : <Play size={18} className="translate-x-px" />}
+      {connecting === k ? <Loader2 size={18} className="animate-spin" /> : playing === k ? <Pause size={18} /> : <Play size={18} className="translate-x-px" />}
     </button>
   );
 

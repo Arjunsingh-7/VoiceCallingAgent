@@ -73,8 +73,9 @@ export async function sarvamSample(input: { agentId: number; speaker: string; mo
   if (!key) return { error: "Save your Sarvam key on the Connections page to play Sarvam voices." };
   const agent = await user.db.agent.findUnique({ where: { id: parsed.data.agentId }, select: { agentName: true, language: true } });
   if (!agent) return { error: "Agent not found." };
+  const speakerName = SARVAM_SPEAKERS.find((x) => x.id === parsed.data.speaker)?.label ?? agent.agentName;
   const text = agent.language === "en"
-    ? `Hi, thanks for calling ${s.businessName}, this is ${agent.agentName}. How can I help you today?`
-    : `नमस्ते! ${s.businessName} में आपका स्वागत है, मेरा नाम ${agent.agentName} है। बताइए, आज मैं आपकी क्या मदद करूँ?`;
+    ? `Hi, thanks for calling ${s.businessName}, this is ${speakerName}. How can I help you today?`
+    : `नमस्ते! ${s.businessName} में आपका स्वागत है, मेरा नाम ${speakerName} है। बताइए, आज मैं आपकी क्या मदद करूँ?`;
   return sarvamSpeak(key, { text, speaker: parsed.data.speaker, model: parsed.data.model, language: sarvamLanguage(agent.language) });
 }
