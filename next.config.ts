@@ -27,7 +27,7 @@ function csp(voice: boolean) {
  * Everything else stays as strict as csp(false).
  */
 function cspBilling() {
-  return csp(false)
+  return csp(true)
     .replace("script-src 'self' 'unsafe-inline'", "script-src 'self' 'unsafe-inline' https://checkout.razorpay.com")
     .replace("img-src 'self' data: blob:", "img-src 'self' data: blob: https://cdn.razorpay.com")
     .replace("connect-src 'self'", "connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com")
@@ -63,9 +63,9 @@ const nextConfig: NextConfig = {
     return [
       // Later entries override earlier ones for the same header.
       { source: "/:path*", headers: [...common, { key: "Content-Security-Policy", value: csp(false) }, { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=()" }] },
-      { source: "/app/test-call", headers: [{ key: "Content-Security-Policy", value: csp(true) }, { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=(self)" }] },
-      // Voice Studio plays real samples through a short Vapi web call (Daily + microphone permission).
-      { source: "/app/voice-studio", headers: [{ key: "Content-Security-Policy", value: csp(true) }, { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=(self)" }] },
+      // Portal pages allow Vapi + Daily + mic so client-side navigation to Test Call / Voice Studio keeps working.
+      { source: "/app/:path*", headers: [...noindex, ...noStore, { key: "Content-Security-Policy", value: csp(true) }, { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=(self)" }] },
+      { source: "/app", headers: [...noindex, ...noStore, { key: "Content-Security-Policy", value: csp(true) }, { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=(self)" }] },
       // Billing: Razorpay Checkout opens payment pop-ups (netbanking / 3-D Secure), so allow pop-ups to talk back.
       { source: "/app/billing", headers: [{ key: "Content-Security-Policy", value: cspBilling() }, { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" }] },
       // Landing page bot widget: browser speech recognition needs the microphone (no Vapi call here, so the CSP stays strict).
@@ -73,11 +73,8 @@ const nextConfig: NextConfig = {
       // The public "Talk to the bot" demo: microphone (browser speech + Vapi voice call) on this page only.
       { source: "/demo", headers: [{ key: "Content-Security-Policy", value: csp(true) }, { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=(self)" }] },
       // The public landing page is indexed; the portal, sign-in and API never are.
-      { source: "/app/:path*", headers: [...noindex, ...noStore] },
-      { source: "/app", headers: [...noindex, ...noStore] },
       { source: "/login/:path*", headers: noindex },
       { source: "/login", headers: noindex },
-      { source: "/setup-mfa", headers: noindex },
       { source: "/api/:path*", headers: [...noindex, ...noStore] },
     ];
   },
