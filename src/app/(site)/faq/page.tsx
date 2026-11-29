@@ -54,10 +54,10 @@ export default function FaqPage() {
         <div className="mx-auto max-w-4xl space-y-8 px-4 pb-6 sm:px-6">
           {GROUPS.map((g) => (
             <section key={g.title}>
-              <h2 className="text-xl font-extrabold tracking-[-0.02em]">{g.title}</h2>
+              <h2 className="text-xl font-bold tracking-[-0.02em]">{g.title}</h2>
               <div className="mt-3 space-y-3">
                 {g.items.map(([q, a]) => (
-                  <details key={q} className="glass group rounded-2xl px-5 py-4">
+                  <details key={q} className="glass group rounded-xl px-5 py-4">
                     <summary className="flex cursor-pointer items-center justify-between gap-4 font-bold">{q}<span className="text-xl text-primary transition-transform group-open:rotate-45">+</span></summary>
                     <p className="mt-2 text-sm leading-relaxed text-muted">{a}</p>
                   </details>

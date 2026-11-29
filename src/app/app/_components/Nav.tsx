@@ -4,71 +4,96 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  AlarmClock, BookOpen, Bot, CalendarCheck, Headset, LayoutDashboard, Megaphone, Menu, PhoneCall, ShieldCheck, SlidersHorizontal, Users, X,
+  Activity, AlarmClock, AudioLines, BarChart3, BookOpen, Bot, BrainCircuit, CalendarCheck, Code2, CreditCard, KeyRound, Database, Download, Gauge, ListChecks, Phone, Plug, Headset, LayoutDashboard, Megaphone, Menu, PhoneCall, ShieldCheck, SlidersHorizontal, Target, Users, Workflow, X,
   type LucideIcon,
 } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { cn } from "@/lib/util";
+import { ThemeToggle, type PortalTheme } from "./ThemeToggle";
 
-type Item = { href: string; label: string; icon: LucideIcon; exact?: boolean; badge?: number };
+type Item = { href: string; label: string; icon: LucideIcon; exact?: boolean; badge?: number; live?: boolean };
 
-/** Frosted white sidebar (desktop) + slide-in drawer and bottom bar (mobile). */
-export function Nav({ canManage, isAdmin, openTasks, user, footer }: { canManage: boolean; isAdmin: boolean; openTasks: number; user: { name: string; role: string }; footer: React.ReactNode }) {
+/** Graphite sidebar (desktop) + slide-in drawer and bottom bar (mobile). Lime marks only the active item. */
+export function Nav({ canManage, isAdmin, openTasks, liveCalls = 0, user, footer, theme = "dark" }: { canManage: boolean; isAdmin: boolean; openTasks: number; liveCalls?: number; user: { name: string; role: string; org: string }; footer: React.ReactNode; theme?: PortalTheme }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
-  useEffect(() => {
-    setOpen(false);
-  }, [pathname]);
+  useEffect(() => setOpen(false), [pathname]);
   useEffect(() => {
     document.body.style.overflow = open ? "hidden" : "";
-    return () => {
-      document.body.style.overflow = "";
-    };
+    return () => { document.body.style.overflow = ""; };
   }, [open]);
 
+  // Navigation of the AI operations console (every existing page stays reachable).
   const groups: { title: string; items: Item[] }[] = [
-    { title: "Overview", items: [{ href: "/app", label: "Dashboard", icon: LayoutDashboard, exact: true }] },
+    { title: "Overview", items: [{ href: "/app", label: "Overview", icon: LayoutDashboard, exact: true }, { href: "/app/analytics", label: "Analytics", icon: BarChart3 }] },
     {
       title: "CRM",
       items: [
+        { href: "/app/crm", label: "CRM", icon: Gauge },
         { href: "/app/contacts", label: "Contacts", icon: Users },
-        { href: "/app/calls", label: "Calls", icon: PhoneCall },
+        { href: "/app/leads", label: "Leads", icon: Target },
         { href: "/app/follow-ups", label: "Follow-ups", icon: AlarmClock, badge: openTasks },
         { href: "/app/appointments", label: "Appointments", icon: CalendarCheck },
       ],
     },
     {
-      title: "Agent",
+      title: "Calls",
       items: [
-        { href: "/app/agents", label: "Agents", icon: Bot },
-        { href: "/app/test-call", label: "Test call", icon: Headset },
+        { href: "/app/live", label: "Live Calls", icon: Activity, badge: liveCalls, live: true },
+        { href: "/app/calls", label: "Call History", icon: PhoneCall },
+        { href: "/app/test-call", label: "Test Call", icon: Headset },
         ...(canManage ? [{ href: "/app/campaigns", label: "Campaigns", icon: Megaphone }] : []),
-        { href: "/app/knowledge", label: "Knowledge", icon: BookOpen },
       ],
     },
-    ...(canManage || isAdmin
-      ? [{
-          title: "Admin",
-          items: [
-            ...(canManage ? [{ href: "/app/settings", label: "Settings", icon: SlidersHorizontal }] : []),
-            ...(isAdmin ? [{ href: "/app/users", label: "Users", icon: ShieldCheck }] : []),
-          ],
-        }]
-      : []),
-  ];
+    {
+      title: "AI Workforce",
+      items: [
+        { href: "/app/agents", label: "AI Agents", icon: Bot },
+        ...(canManage ? [{ href: "/app/voice-studio", label: "Voice Studio", icon: AudioLines }] : []),
+        { href: "/app/knowledge", label: "Knowledge Base", icon: BookOpen },
+        { href: "/app/numbers", label: "Phone Numbers", icon: Phone },
+      ],
+    },
+    {
+      title: "Intelligence",
+      items: [
+        { href: "/app/intelligence", label: "Conversation Intel", icon: BrainCircuit, exact: true },
+        ...(canManage ? [{ href: "/app/intelligence/questionnaires", label: "Question Builder", icon: ListChecks }] : []),
+        { href: "/app/intelligence/conversations", label: "Extracted Data", icon: Database },
+        { href: "/app/intelligence/exports", label: "Exports", icon: Download },
+      ],
+    },
+    {
+      title: "Automation",
+      items: [
+        ...(canManage ? [{ href: "/app/intelligence/integrations", label: "Integrations", icon: Plug }] : []),
+        ...(canManage ? [{ href: "/app/automations", label: "Automations", icon: Workflow }] : []),
+      ],
+    },
+    {
+      title: "Admin",
+      items: [
+        ...(canManage ? [{ href: "/app/connections", label: "Connections", icon: KeyRound }] : []),
+        ...(canManage ? [{ href: "/app/settings", label: "Settings", icon: SlidersHorizontal }] : []),
+        ...(isAdmin ? [{ href: "/app/users", label: "Team", icon: ShieldCheck }] : []),
+        ...(isAdmin ? [{ href: "/app/billing", label: "Billing", icon: CreditCard }] : []),
+        ...(isAdmin ? [{ href: "/app/developers", label: "API & Tokens", icon: Code2 }] : []),
+      ],
+    },
+  ].filter((g) => g.items.length > 0);
   const isActive = (i: Item) => (i.exact ? pathname === i.href : pathname === i.href || pathname.startsWith(`${i.href}/`));
   const initials = user.name.split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase();
 
   const panel = (
     <div className="flex h-full flex-col">
-      <div className="px-5 pb-4 pt-6">
-        <Link href="/app" aria-label="MultiVoice dashboard"><Logo /></Link>
+      <div className="flex h-16 items-center px-5">
+        <Link href="/app" aria-label="MultiVoice overview"><Logo size={32} /></Link>
       </div>
-      <nav aria-label="Portal" className="scroll-thin flex-1 space-y-5 overflow-y-auto px-3 pb-4">
+      <nav aria-label="Portal" className="scroll-thin flex-1 space-y-4 overflow-y-auto px-3 pb-4 pt-1">
         {groups.map((g) => (
           <div key={g.title}>
-            <p className="px-3 pb-1.5 text-[0.66rem] font-extrabold uppercase tracking-[0.16em] text-muted/80">{g.title}</p>
-            <ul className="space-y-0.5">
+            <p className="px-3 pb-1 text-[0.66rem] font-semibold uppercase tracking-[0.14em] text-muted">{g.title}</p>
+            <ul>
               {g.items.map((item) => {
                 const active = isActive(item);
                 const Icon = item.icon;
@@ -78,14 +103,18 @@ export function Nav({ canManage, isAdmin, openTasks, user, footer }: { canManage
                       href={item.href}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[0.9rem] font-semibold transition-colors",
-                        active ? "bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow-[0_10px_22px_-12px_rgb(37_99_235/0.9)]" : "text-ink-2 hover:bg-white/80 hover:text-ink",
+                        "relative flex h-9 items-center gap-2.5 rounded-lg px-3 text-[0.84rem] font-medium transition-colors",
+                        active ? "bg-card-2 text-ink" : "text-muted hover:bg-card hover:text-ink",
                       )}
                     >
-                      <Icon size={18} strokeWidth={2.1} className={active ? "text-white" : "text-primary/80"} />
+                      {active && <span aria-hidden className="absolute inset-y-2 left-0 w-[3px] rounded-r bg-primary" />}
+                      <Icon size={16} strokeWidth={2} className={active ? "text-primary" : ""} />
                       {item.label}
                       {item.badge ? (
-                        <span className={cn("ml-auto grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[0.7rem] font-bold leading-none", active ? "bg-white text-primary" : "bg-primary text-white")}>{item.badge}</span>
+                        <span className={cn("ml-auto inline-flex h-5 min-w-5 items-center justify-center gap-1 rounded-md px-1.5 text-[0.68rem] font-bold leading-none", item.live ? "bg-primary/15 text-primary" : "bg-subtle text-ink-2")}>
+                          {item.live && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />}
+                          {item.badge}
+                        </span>
                       ) : null}
                     </Link>
                   </li>
@@ -95,12 +124,12 @@ export function Nav({ canManage, isAdmin, openTasks, user, footer }: { canManage
           </div>
         ))}
       </nav>
-      <div className="border-t border-white/70 p-3">
-        <div className="flex items-center gap-3 rounded-2xl bg-white/60 px-2.5 py-2 ring-1 ring-white">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-sky-400 to-blue-600 text-xs font-bold text-white">{initials}</span>
+      <div className="border-t border-line p-3">
+        <div className="flex items-center gap-2.5 rounded-lg px-2 py-1.5">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-subtle text-xs font-bold text-ink ring-1 ring-line">{initials}</span>
           <Link href="/app/account" className="min-w-0 flex-1" title="My account">
-            <span className="block truncate text-sm font-bold text-ink">{user.name}</span>
-            <span className="block truncate text-xs text-muted">{user.role} · My account</span>
+            <span className="block truncate text-[0.82rem] font-semibold text-ink">{user.name}</span>
+            <span className="block truncate text-[0.72rem] text-muted">{user.role}</span>
           </Link>
           {footer}
         </div>
@@ -109,31 +138,32 @@ export function Nav({ canManage, isAdmin, openTasks, user, footer }: { canManage
   );
 
   const bottom: Item[] = [
-    { href: "/app", label: "Home", icon: LayoutDashboard, exact: true },
+    { href: "/app", label: "Overview", icon: LayoutDashboard, exact: true },
+    { href: "/app/live", label: "Live", icon: Activity, badge: liveCalls },
     { href: "/app/contacts", label: "Contacts", icon: Users },
-    { href: "/app/calls", label: "Calls", icon: PhoneCall },
     { href: "/app/follow-ups", label: "Tasks", icon: AlarmClock, badge: openTasks },
   ];
 
   return (
     <>
       {/* Mobile top bar */}
-      <div className="glass sticky top-0 z-30 flex items-center justify-between rounded-none border-x-0 border-t-0 px-4 py-2.5 lg:hidden">
-        <Link href="/app" aria-label="Dashboard"><Logo /></Link>
-        <button type="button" onClick={() => setOpen(true)} className="grid h-10 w-10 place-items-center rounded-xl bg-white/80 text-ink ring-1 ring-blue-100" aria-label="Open menu" aria-expanded={open}>
+      <div className="ops-bar sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-line bg-sidebar px-4 py-2.5 lg:hidden">
+        <Link href="/app" aria-label="Dashboard" className="mr-auto"><Logo /></Link>
+        <ThemeToggle initial={theme} className="h-10 w-10" />
+        <button type="button" onClick={() => setOpen(true)} className="grid h-10 w-10 place-items-center rounded-lg bg-card text-ink ring-1 ring-line" aria-label="Open menu" aria-expanded={open}>
           <Menu size={20} />
         </button>
       </div>
 
       {/* Desktop sidebar */}
-      <aside className="glass hidden rounded-none border-y-0 border-l-0 lg:sticky lg:top-0 lg:block lg:h-svh">{panel}</aside>
+      <aside className="ops-bar hidden border-r border-line bg-sidebar lg:sticky lg:top-0 lg:block lg:h-svh">{panel}</aside>
 
       {/* Mobile drawer */}
       {open && (
         <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
-          <button type="button" aria-label="Close menu" onClick={() => setOpen(false)} className="absolute inset-0 bg-blue-950/30 backdrop-blur-sm" />
-          <aside className="glass-strong absolute inset-y-0 left-0 w-[284px] max-w-[85vw] rounded-r-3xl">
-            <button type="button" onClick={() => setOpen(false)} className="absolute right-3 top-4 grid h-9 w-9 place-items-center rounded-lg text-muted hover:bg-blue-50" aria-label="Close menu">
+          <button type="button" aria-label="Close menu" onClick={() => setOpen(false)} className="absolute inset-0 bg-black/50 backdrop-blur-sm" />
+          <aside className="ops-bar absolute inset-y-0 left-0 w-[264px] max-w-[85vw] border-r border-line bg-popover shadow-2xl">
+            <button type="button" onClick={() => setOpen(false)} className="absolute right-3 top-4 grid h-9 w-9 place-items-center rounded-lg text-muted hover:bg-subtle" aria-label="Close menu">
               <X size={18} />
             </button>
             {panel}
@@ -142,7 +172,7 @@ export function Nav({ canManage, isAdmin, openTasks, user, footer }: { canManage
       )}
 
       {/* Mobile bottom bar */}
-      <nav aria-label="Quick" className="glass fixed inset-x-3 bottom-3 z-30 grid grid-cols-4 rounded-2xl px-1 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] lg:hidden">
+      <nav aria-label="Quick" className="ops-bar fixed inset-x-3 bottom-3 z-30 grid grid-cols-4 rounded-xl border border-line bg-sidebar px-1 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] shadow-2xl lg:hidden">
         {bottom.map((item) => {
           const active = isActive(item);
           const Icon = item.icon;
@@ -150,7 +180,7 @@ export function Nav({ canManage, isAdmin, openTasks, user, footer }: { canManage
             <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className={cn("relative flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[0.68rem] font-bold", active ? "text-primary" : "text-muted")}>
               <Icon size={20} strokeWidth={active ? 2.4 : 2} />
               {item.label}
-              {item.badge ? <span className="absolute right-[calc(50%-18px)] top-0.5 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-white" /> : null}
+              {item.badge ? <span className="absolute right-[calc(50%-18px)] top-0.5 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-canvas" /> : null}
             </Link>
           );
         })}

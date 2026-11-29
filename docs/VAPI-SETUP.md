@@ -1,84 +1,75 @@
-# Twilio + Vapi setup
+# Connecting Vapi + Twilio (per workspace)
 
-- **Twilio** gives you the phone number(s).
-- **Vapi** runs the conversation: speech-to-text, the AI model, the voice, and browser calls. Vapi uses
-  Daily for the audio internally, so you do not need a Daily account.
-- **This app** is the CRM and the assistant's tools. Vapi sends every call event to
-  `https://YOUR-APP/api/vapi/webhook`.
+Every workspace uses **its own** Vapi and Twilio accounts. Keys are pasted in the portal and stored
+encrypted; nothing is shared between workspaces.
 
-Before you start: the app is deployed (docs/DEPLOY.md), so Vapi can reach it over https.
+## 1. Get the keys
+| Where | What |
+|---|---|
+| dashboard.vapi.ai → API Keys | **Private** key and **Public** key |
+| console.twilio.com → Account info | Account SID and Auth Token |
+| console.twilio.com → Phone Numbers → Buy a number (Voice) | your number, e.g. `+14155550123` |
 
-## 1. Accounts and keys
+Add credit in Vapi (calls) and Twilio (number rent + minutes). A Twilio **trial** account can only call
+verified numbers and plays a trial message first. For calls to India, allow India in Twilio → Voice →
+Geo permissions.
 
-| Where | What to copy | Put in `.env` **and** Vercel |
-|---|---|---|
-| dashboard.vapi.ai → API Keys | **Private** key | `VAPI_API_KEY` |
-| dashboard.vapi.ai → API Keys | **Public** key | `NEXT_PUBLIC_VAPI_PUBLIC_KEY` |
-| console.twilio.com → Account info | Account SID, Auth Token | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` (only `.env` is needed) |
-| console.twilio.com → Phone Numbers → Buy a number (Voice) | the number, e.g. `+14155550123` | `TWILIO_PHONE_NUMBERS` (several = comma separated) |
-| already in `.env` from `npm run setup` | | `VAPI_WEBHOOK_SECRET`, `APP_URL` = your https address |
+## 2. Paste them in the portal
+Sign in as the workspace **Owner/Admin** → **Settings → Integrations**:
+- Vapi private key, Vapi public key
+- Twilio Account SID, Auth Token, your Twilio number(s)
+- Save.
 
-Add credit to both Vapi (calls) and Twilio (number rent and call minutes). A **Twilio trial** account
-can only call numbers you have verified in Twilio, and plays a trial message first.
+## 3. Set up your agents
+**Agents** page: every workspace starts with one agent (from the industry chosen at sign-up). Add more from
+an industry template (Real estate, Travel, Clinic, Home services, Field service, Marketing, General) — e.g. one
+agent per department or brand. For each agent set: name, caller language, voice and speed, AI model, an optional
+hand-over number, extra instructions and **its own Twilio number(s)**. Open "Preview this agent's instructions"
+to read exactly what it is told.
 
-Redeploy Vercel after adding the variables.
+- A number belongs to one agent: calls to it are answered by that agent.
+- The **default** agent answers any other number and calls contacts that have no agent assigned.
+- Knowledge documents are shared by all agents, or uploaded "Only <agent>" for one agent.
+- Contacts can be assigned to an agent (Contacts → Details, or when adding / importing); "Call now" can pick one.
 
-## 2. One command
+Making the voice sound human:
+- **Default: Natural (Vapi) voice "Naina"** (female) or **"Sagar"** (male) — Indian-accented, voice version 2,
+  English + Hindi. No extra account needed (billed by Vapi).
+- **ElevenLabs** (most expressive): pick an Indian/Hindi voice in the ElevenLabs Voice Library, paste its id, model
+  **v3 Conversational** (most human) or **Flash v2.5** (fastest).
+- **Cartesia Sonic 3.6**: paste a Cartesia voice id; Hindi is set automatically for Hindi/Hinglish agents.
+- **Azure (standard)**: very clear but less natural; use only if the others are not available.
+- Keep "Soft office ambience" on for phone calls: callers hear a real front desk, not studio silence.
+- The agent's instructions already make it talk like a person (short replies, "जी बिल्कुल", everyday Hinglish).
+  Add your own tone in "Extra instructions" (e.g. "friendly and a little casual").
+- Sarvam (Bulbul) voices are not built into Vapi: they need a separate bridge server (custom voice). Not included.
 
-On your computer, in the project folder:
+## 4. Connect
+Press **Connect all agents** (Agents page) or **Connect / update Vapi** on one agent. It creates or updates, in
+your Vapi account:
+1. the 7 tools (knowledge search, lead details, booking, callback, follow-up, Do-Not-Call, outcome), once,
+   pointing at your workspace's webhook `https://YOUR-APP/api/hooks/<your key>/vapi` with your secret;
+2. one assistant per agent (its industry prompt, voice, Deepgram Nova-3 transcription, denoising, turn-taking);
+3. each agent's Twilio numbers, imported into Vapi and answered by that agent's assistant.
 
-```bash
-npm run vapi:setup
-```
+Press it again after any change to an agent. Then use **Test call** (pick the agent) and call each number.
 
-It does, in order (safe to run again; it updates instead of duplicating):
+## Website demo with a live AI voice (optional, platform owner only)
+The `/demo` page always works in instant mode (no keys). To add the **live AI voice call** there:
+1. In the owner workspace (the one created by `npm run db:seed`), add an agent per industry you want to show.
+2. On each agent: **Use in website demo**, then **Connect / update Vapi**. Save your Vapi **public** key.
+3. In the Vapi dashboard, restrict the public key to your website's domain and to these assistants, and keep a
+   low credit limit: anyone on the website can start a (3-minute) call.
 
-1. checks the Twilio account and that each number exists on it with voice
-2. creates the 7 tools from [`vapi/tools.json`](../vapi/tools.json) in Vapi, pointing at your webhook
-   with `Authorization: Bearer VAPI_WEBHOOK_SECRET`
-3. creates the assistant "MultiVoice Agent" with [`vapi/assistant-prompt.md`](../vapi/assistant-prompt.md)
-   (time zone from Settings), the tools, the webhook, recording on
-4. imports each Twilio number into Vapi and attaches the assistant for inbound calls
-5. writes the assistant id and phone number ids into the portal **Settings**
-
-Then in Vapi → Assistants → MultiVoice Agent, choose a **voice** and **transcriber language** that suit
-your callers (re-running the command keeps them). Optional: add the built-in **Transfer Call** tool
-with your sales number.
-
-## 3. Test
-
-1. Portal → **Test call** → *Start talking* (browser). The call appears under **Calls → Browser tests**.
-2. Call your Twilio number from a phone. It appears under **Calls → Inbound** with transcript and summary.
-3. Add yourself as a contact with consent → **Call now**. Your phone rings.
-4. Switch on automatic calling in **Campaigns** when everything works.
-
-Outbound to other countries: Twilio → Voice → Settings → **Geo permissions** must allow that country.
-
-## Manual setup (instead of step 2)
-
-1. Vapi → Tools → *Create Tool* → Function, for each tool in `vapi/tools.json`. Server URL = webhook,
-   add header `Authorization: Bearer <VAPI_WEBHOOK_SECRET>` (or a Bearer Token credential with that value).
-2. Vapi → Assistants → Create: paste the prompt, add the tools, Server URL = webhook with the same header,
-   server messages `status-update`, `end-of-call-report`, `tool-calls`.
-3. Vapi → Phone Numbers → Import → Twilio (number, Account SID, Auth Token) → inbound assistant = yours,
-   Server URL = webhook.
-4. Copy the assistant id and phone number id(s) into portal **Settings**.
-
-The app sends these variables on outbound calls: `customerName`, `businessName`, `agentName`, `company`,
-`city`, `notes`. Browser test calls send the same names.
-
-Vapi also offers a free Vapi number (US only, **inbound only**: Vapi does not allow outbound calls or
-campaigns on it). It works for an inbound test, but use Twilio for outbound.
+## Dograh as a backup
+See docs/DOGRAH-SETUP.md. In Settings → Integrations add the Dograh key and agent UUID; with "Route
+inbound calls through this app" on, Connect points your Twilio numbers at the failover router.
 
 ## Troubleshooting
-
 | Symptom | Check |
 |---|---|
-| `vapi:setup`: "APP_URL must be your public https address" | Deploy first; Vapi cannot reach localhost |
-| `vapi:setup`: "Twilio refused…" | Account SID / Auth Token copied from the right Twilio account |
-| Calls never appear in the portal | Vercel env has the same `VAPI_WEBHOOK_SECRET` as `.env`; Vercel logs show `401`? |
+| "APP_URL must be the public https address" | Deploy first; Vapi cannot reach localhost |
+| "Twilio refused the Account SID / Auth Token" | Copy both again from the same Twilio account |
+| Calls never appear in the portal | Press Connect again (it re-sends the webhook secret); Vercel logs show 401? |
 | Agent says "the system could not do that" | Vercel logs `[vapi tool]` lines |
-| "Vapi 401" on Call now | `VAPI_API_KEY` in Vercel is the **private** key |
-| Call now: "Vapi 400 …" | Number not imported (run `vapi:setup`), or the destination country is blocked in Twilio geo permissions |
-| Twilio trial: call fails or plays a message | Verify the destination number in Twilio, or upgrade the account |
-| Test call: microphone error | Allow the microphone; use https (Vercel) or localhost |
+| Call now: "Vapi 400 …" | Number not imported (Connect), or the destination country is blocked in Twilio |

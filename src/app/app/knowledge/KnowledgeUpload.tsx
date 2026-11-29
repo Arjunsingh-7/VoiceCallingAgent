@@ -2,6 +2,7 @@
 
 import { useActionState, useRef, useState, useTransition } from "react";
 import { CircleCheck, FileUp } from "lucide-react";
+import { KNOWLEDGE_ACCEPT } from "@/lib/knowledge/formats";
 import { uploadKnowledge, uploadKnowledgePages, type ActionState } from "../actions";
 
 /** Files the server reads directly; bigger PDFs are read in the browser and only their text is sent. */
@@ -12,7 +13,9 @@ const MAX_PDF = 200_000_000;
  * Upload a document. Small files go to the server; a large PDF (a 100+ page manual) is read page by page
  * here in the browser, with progress, so there is no upload limit and nothing gets stuck.
  */
-export function KnowledgeUpload() {
+type AgentOption = { id: number; name: string };
+
+export function KnowledgeUpload({ agents, initialAgent }: { agents: AgentOption[]; initialAgent?: number | null }) {
   const [serverState, runServer, serverPending] = useActionState(uploadKnowledge, undefined);
   const [pagesState, runPages, pagesPending] = useActionState(uploadKnowledgePages, undefined);
   const [, startTransition] = useTransition();
@@ -48,6 +51,7 @@ export function KnowledgeUpload() {
         const send = new FormData();
         send.set("title", String(fd.get("title") ?? ""));
         send.set("category", String(fd.get("category") ?? "general"));
+        send.set("agentId", String(fd.get("agentId") ?? ""));
         send.set("fileName", file.name);
         send.set("pages", JSON.stringify(pages));
         setProgress(`Saving ${pdf.numPages} pages…`);
@@ -69,7 +73,16 @@ export function KnowledgeUpload() {
       <select name="category" className="input" defaultValue="faq">
         <option value="faq">FAQ</option><option value="pricing">Pricing</option><option value="policy">Policy</option><option value="product">Product / course</option><option value="technical">Technical guide</option><option value="general">General</option>
       </select>
-      <input type="file" name="file" accept=".pdf,.docx,.txt,.md,.csv,.json" className="input pt-2.5" />
+      {agents.length > 1 && (
+        <label className="block">
+          <span className="text-xs font-semibold text-muted">Used by</span>
+          <select name="agentId" className="input mt-1" defaultValue={initialAgent ? String(initialAgent) : ""}>
+            <option value="">All agents (shared)</option>
+            {agents.map((a) => <option key={a.id} value={a.id}>Only {a.name}</option>)}
+          </select>
+        </label>
+      )}
+      <input type="file" name="file" accept={KNOWLEDGE_ACCEPT} className="input pt-2.5" />
       <p className="text-center text-xs font-bold text-muted">or paste text</p>
       <textarea name="text" rows={7} placeholder={"## What is Java?\nJava is an object-oriented programming language used worldwide for app development.\n\n## Do you offer refunds?\nYes, within 14 days…"} className="input font-mono text-[0.8rem]" />
       <div className="flex flex-wrap items-center gap-3 pt-1">

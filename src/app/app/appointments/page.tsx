@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth/guard";
-import { prisma } from "@/lib/db";
 import { formatPhone } from "@/lib/phone";
 import { TEAM } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
@@ -13,10 +12,11 @@ export const metadata: Metadata = { title: "Appointments" };
 
 export default async function AppointmentsPage({ searchParams }: { searchParams: Promise<{ past?: string }> }) {
   const user = await requireUser();
-  const s = await getSettings();
+  const db = user.db;
+  const s = await getSettings(user.orgId);
   const past = (await searchParams).past === "1";
   const now = new Date();
-  const list = await prisma.appointment.findMany({
+  const list = await db.appointment.findMany({
     where: past ? { startsAt: { lt: now } } : { startsAt: { gte: new Date(now.getTime() - 2 * 3_600_000) } },
     orderBy: { startsAt: past ? "desc" : "asc" },
     take: 150,
@@ -38,9 +38,9 @@ export default async function AppointmentsPage({ searchParams }: { searchParams:
         <div className="space-y-5">
           {[...groups.entries()].map(([k, items]) => (
             <section key={k}>
-              <h2 className="mb-2 text-sm font-extrabold text-ink-2">{formatDate(items[0].startsAt, s.timezone)}</h2>
+              <h2 className="mb-2 text-sm font-bold text-ink-2">{formatDate(items[0].startsAt, s.timezone)}</h2>
               <Card flush>
-                <ul className="divide-y divide-blue-100/70">
+                <ul className="divide-y divide-line">
                   {items.map((a) => (
                     <li key={a.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
                       <span className="digits w-20 text-sm">{time(a.startsAt)}</span>

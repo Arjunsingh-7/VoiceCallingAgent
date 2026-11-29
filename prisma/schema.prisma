@@ -1,5 +1,9 @@
-// MultiVoice Calling Agent — CRM data. Postgres on Supabase.
+// MultiVoice Calling Agent — multi-tenant CRM data. Postgres on Supabase.
 // DATABASE_URL = transaction pooler (6543, ?pgbouncer=true), DIRECT_URL = session pooler (5432) for migrations.
+//
+// Every business that signs up is an Organization. All customer data (contacts, calls, recordings,
+// knowledge, settings, keys) carries organizationId and is only ever read through a client that is
+// scoped to the signed-in user's organization (src/lib/tenant.ts), so one account can never see another's.
 
 generator client {
   provider = "prisma-client-js"
@@ -11,6 +15,7 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
+/// SUPER_ADMIN = the organization's owner/admin (manages users and keys). Roles never cross organizations.
 enum Role {
   SUPER_ADMIN
   MANAGER
@@ -66,107 +71,242 @@ enum DocStatus {
   ARCHIVED
 }
 
+/// One business (tenant). Created at sign-up; the person who signs up becomes its SUPER_ADMIN.
+model Organization {
+  id              Int      @id @default(autoincrement())
+  name            String   @db.VarChar(120)
+  /// Industry template: general, real_estate, travel, healthcare, household, field_services, marketing.
+  industry        String   @default("general") @db.VarChar(30)
+  /// Unguessable id used in this organization's webhook URLs (/api/hooks/<publicKey>/…).
+  publicKey       String   @unique @db.VarChar(40)
+  /// May use the platform's own provider keys from the server environment (only the owner's organization).
+  usePlatformKeys Boolean  @default(false)
+  active          Boolean  @default(true)
+  /// False until the owner has chosen what the first agent does (welcome step after sign-up).
+  setupDone       Boolean  @default(true)
+  createdAt       DateTime @default(now())
+
+  /// Subscription. New workspaces get a 14-day trial with every feature; then a paid plan is needed.
+  /// plan: trial | starter | growth | pro. status: trialing | active | past_due | canceled | expired.
+  plan                  String    @default("trial") @db.VarChar(20)
+  subscriptionStatus    String    @default("trialing") @db.VarChar(20)
+  trialEndsAt           DateTime?
+  currentPeriodEnd      DateTime?
+  billingCycle          String?   @db.VarChar(10)
+  /// razorpay | stripe
+  billingProvider       String?   @db.VarChar(10)
+  billingCustomerId     String?   @db.VarChar(80)
+  billingSubscriptionId String?   @unique @db.VarChar(80)
+
+  users        User[]
+  agents       Agent[]
+  settings     Settings?
+  contacts     Contact[]
+  calls        Call[]
+  tasks        Task[]
+  appointments Appointment[]
+  doNotCall    DoNotCall[]
+  documents    KnowledgeDocument[]
+  chunks       KnowledgeChunk[]
+  providers    ProviderState[]
+  audits       AuditLog[]
+  questionnaires      Questionnaire[]
+  questionnaireFields QuestionnaireField[]
+  questionConditions  QuestionCondition[]
+  callEvents          CallEvent[]
+  callAnalyses        CallAnalysis[]
+  extractedAnswers    ExtractedAnswer[]
+  exportJobs          ExportJob[]
+  integrations        Integration[]
+  automationLogs      AutomationLog[]
+  apiTokens           ApiToken[]
+  phoneNumbers        PhoneNumber[]
+}
+
+/**
+ * A voice agent. One organization can run several (e.g. a real-estate desk and a travel desk), each with
+ * its own industry template, voice, language, instructions, Vapi assistant, phone numbers and knowledge.
+ * isDemo agents (platform organization only) power the public "Talk to the bot" demo on the website.
+ */
+model Agent {
+  id                Int                 @id @default(autoincrement())
+  organizationId    Int
+  organization      Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// Internal label, e.g. "Real estate desk".
+  name              String              @db.VarChar(80)
+  industry          String              @default("general") @db.VarChar(30)
+  /// The name the agent introduces itself with.
+  agentName         String              @default("Ava") @db.VarChar(60)
+  agentInstructions String?             @db.Text
+  language          String              @default("multi") @db.VarChar(10)
+  voiceProvider     String              @default("vapi") @db.VarChar(12)
+  voiceId           String              @default("Naina") @db.VarChar(80)
+  voiceModel        String?             @db.VarChar(40)
+  voiceSpeed        Float               @default(1)
+  /// AI model provider (Vapi provider string): openai | anthropic | google | groq | openrouter | deep-seek.
+  llmProvider       String              @default("openai") @db.VarChar(20)
+  llmModel          String              @default("gpt-4.1-mini") @db.VarChar(80)
+  /// "Custom service" agents describe themselves (any business, e.g. a coaching institute).
+  customRole        String?             @db.Text
+  customGoals       String?             @db.Text
+  customBooking     String?             @db.VarChar(60)
+  transferNumber    String?             @db.VarChar(20)
+  /// "office" = soft front-desk ambience on phone calls, "off" = silence.
+  backgroundSound   String              @default("office") @db.VarChar(10)
+  vapiAssistantId   String?             @db.VarChar(80)
+  /// Vapi phone number ids this agent answers / calls from (comma-separated).
+  vapiPhoneNumbers  String?             @db.VarChar(400)
+  /// Twilio numbers (+E.164) to import for this agent.
+  twilioPhoneNumbers String?            @db.VarChar(400)
+  dograhAgentUuid   String?             @db.VarChar(80)
+  /// The questions this agent asks and records (Conversation Intelligence).
+  questionnaireId   String?             @db.Uuid
+  questionnaire     Questionnaire?      @relation(fields: [questionnaireId], references: [id], onDelete: SetNull)
+  /// The agent used when nothing else says which one (inbound fallback, outbound default).
+  isDefault         Boolean             @default(false)
+  isDemo            Boolean             @default(false)
+  active            Boolean             @default(true)
+  createdAt         DateTime            @default(now())
+  calls             Call[]
+  contacts          Contact[]
+  documents         KnowledgeDocument[]
+  phoneNumbers      PhoneNumber[]
+
+  @@index([organizationId])
+}
+
 model User {
-  id             Int       @id @default(autoincrement())
-  email          String    @unique @db.VarChar(160)
-  name           String    @db.VarChar(120)
-  passwordHash   String    @db.VarChar(100)
-  role           Role      @default(AGENT)
-  active         Boolean   @default(true)
+  id             Int          @id @default(autoincrement())
+  organizationId Int
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  email          String       @unique @db.VarChar(160)
+  name           String       @db.VarChar(120)
+  passwordHash   String       @db.VarChar(100)
+  role           Role         @default(AGENT)
+  active         Boolean      @default(true)
   lastLoginAt    DateTime?
-  /// Two-factor sign-in: encrypted TOTP secret, hashed recovery codes, last used step (no replay).
-  mfaSecret      String?   @db.Text
-  mfaEnabledAt   DateTime?
-  mfaRecovery    Json?
-  mfaLastStep    Int?
-  /// Bumped on password change / MFA reset / deactivation: old sessions stop working.
-  sessionVersion Int       @default(0)
-  createdAt      DateTime  @default(now())
+  /// Bumped on password change / reset / deactivation / role change: old sessions stop working.
+  sessionVersion Int          @default(0)
+  createdAt      DateTime     @default(now())
   audits         AuditLog[]
   contacts       Contact[]
   tasks          Task[]
   documents      KnowledgeDocument[]
+  resetTokens    PasswordResetToken[]
+
+  @@index([organizationId])
+}
+
+/// "Forgot password": only the SHA-256 of the emailed token is stored; single use, 30 minutes.
+model PasswordResetToken {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique @db.VarChar(64)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
 }
 
 model AuditLog {
-  id       Int      @id @default(autoincrement())
-  userId   Int?
-  user     User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-  action   String   @db.VarChar(60)
-  entity   String?  @db.VarChar(40)
-  entityId String?  @db.VarChar(60)
-  detail   Json?
-  at       DateTime @default(now())
+  id             Int           @id @default(autoincrement())
+  organizationId Int?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         Int?
+  user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action         String        @db.VarChar(60)
+  entity         String?       @db.VarChar(40)
+  entityId       String?       @db.VarChar(60)
+  detail         Json?
+  at             DateTime      @default(now())
 
   @@index([action, at])
+  @@index([organizationId, at])
 }
 
 model Contact {
-  id            Int           @id @default(autoincrement())
-  name          String?       @db.VarChar(120)
-  /// E.164, e.g. +919876543210
-  phone         String        @unique @db.VarChar(20)
-  email         String?       @db.VarChar(160)
-  company       String?       @db.VarChar(120)
-  city          String?       @db.VarChar(80)
-  status        ContactStatus @default(NEW)
-  source        String        @default("manual") @db.VarChar(40)
-  tags          String[]      @default([])
-  notes         String?       @db.Text
+  id             Int           @id @default(autoincrement())
+  organizationId Int
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String?       @db.VarChar(120)
+  /// E.164, e.g. +919876543210 — unique within one organization.
+  phone          String        @db.VarChar(20)
+  email          String?       @db.VarChar(160)
+  company        String?       @db.VarChar(120)
+  city           String?       @db.VarChar(80)
+  status         ContactStatus @default(NEW)
+  source         String        @default("manual") @db.VarChar(40)
+  tags           String[]      @default([])
+  notes          String?       @db.Text
+  /// Industry details the agent collected (budget, travel dates, service type …), key → value.
+  fields         Json?
   /// Consent to be called by the AI agent (required for automatic outbound calls).
-  consentAt     DateTime?
-  attempts      Int           @default(0)
-  lastAttemptAt DateTime?
+  consentAt      DateTime?
+  attempts       Int           @default(0)
+  lastAttemptAt  DateTime?
   /// Callback the contact asked for — the dialer calls then.
-  nextCallAt    DateTime?
-  ownerId       Int?
-  owner         User?         @relation(fields: [ownerId], references: [id], onDelete: SetNull)
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
-  calls         Call[]
-  tasks         Task[]
-  appointments  Appointment[]
+  nextCallAt     DateTime?
+  ownerId        Int?
+  owner          User?         @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  answers        ExtractedAnswer[]
+  /// The agent that calls this contact (empty = the default agent).
+  agentId        Int?
+  agent          Agent?        @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  calls          Call[]
+  tasks          Task[]
+  appointments   Appointment[]
 
-  @@index([status])
-  @@index([nextCallAt])
-  @@index([createdAt])
+  @@unique([organizationId, phone])
+  @@index([organizationId, status])
+  @@index([organizationId, nextCallAt])
+  @@index([organizationId, createdAt])
 }
 
 model Call {
-  id           Int          @id @default(autoincrement())
-  direction    Direction
-  contactId    Int?
-  contact      Contact?     @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  id             Int           @id @default(autoincrement())
+  organizationId Int
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  direction      Direction
+  contactId      Int?
+  contact        Contact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  agentId        Int?
+  agent          Agent?        @relation(fields: [agentId], references: [id], onDelete: SetNull)
   /// Which voice provider handled the call: vapi | dograh.
-  provider     String       @default("vapi") @db.VarChar(12)
+  provider       String        @default("vapi") @db.VarChar(12)
   /// The provider's call id (Vapi call id, or "dograh:<run id>") — matches webhooks to this row.
-  externalId   String?      @unique @map("vapiCallId") @db.VarChar(80)
-  fromNumber   String?      @db.VarChar(20)
-  toNumber     String?      @db.VarChar(20)
-  /// Vapi status: queued, ringing, in-progress, forwarding, ended.
-  status       String       @default("queued") @db.VarChar(20)
-  startedAt    DateTime     @default(now())
-  answeredAt   DateTime?
-  endedAt      DateTime?
-  durationSec  Int?
-  endedReason  String?      @db.VarChar(80)
-  outcome      Outcome?
-  summary      String?      @db.Text
-  recordingUrl String?      @db.VarChar(600)
-  /// Vapi cost of the call in US cents.
-  costCents    Int?
-  /// Browser test call (web call) or simulator — kept out of business numbers.
-  isTest       Boolean      @default(false)
-  messages     CallMessage[]
-  tasks        Task[]
-  appointments Appointment[]
+  externalId     String?       @unique @map("vapiCallId") @db.VarChar(80)
+  fromNumber     String?       @db.VarChar(20)
+  toNumber       String?       @db.VarChar(20)
+  /// Provider status: queued, ringing, in-progress, forwarding, ended.
+  status         String        @default("queued") @db.VarChar(20)
+  startedAt      DateTime      @default(now())
+  answeredAt     DateTime?
+  endedAt        DateTime?
+  durationSec    Int?
+  endedReason    String?       @db.VarChar(80)
+  outcome        Outcome?
+  summary        String?       @db.Text
+  recordingUrl   String?       @db.VarChar(600)
+  /// Provider cost of the call in US cents.
+  costCents      Int?
+  /// Browser test call (web call) — kept out of business numbers.
+  isTest         Boolean       @default(false)
+  messages       CallMessage[]
+  tasks          Task[]
+  appointments   Appointment[]
+  events         CallEvent[]
+  analysis       CallAnalysis?
+  answers        ExtractedAnswer[]
 
-  @@index([startedAt])
-  @@index([outcome])
-  @@index([status])
-  @@index([endedAt])
+  @@index([organizationId, startedAt])
+  @@index([organizationId, outcome])
+  @@index([organizationId, status])
+  @@index([organizationId, endedAt])
 }
 
+/// Transcript lines. Always read through their call (which is organization-scoped).
 model CallMessage {
   id     Int      @id @default(autoincrement())
   callId Int
@@ -182,121 +322,465 @@ model CallMessage {
 
 /// Follow-ups for the team: questions the agent could not answer, callbacks, hand-overs.
 model Task {
-  id         Int        @id @default(autoincrement())
-  type       String     @db.VarChar(20)
-  title      String     @db.VarChar(200)
-  details    String?    @db.Text
-  status     TaskStatus @default(OPEN)
-  dueAt      DateTime
-  contactId  Int?
-  contact    Contact?   @relation(fields: [contactId], references: [id], onDelete: SetNull)
-  callId     Int?
-  call       Call?      @relation(fields: [callId], references: [id], onDelete: SetNull)
-  assigneeId Int?
-  assignee   User?      @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
-  resolution String?    @db.Text
-  doneAt     DateTime?
-  createdAt  DateTime   @default(now())
+  id             Int          @id @default(autoincrement())
+  organizationId Int
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  type           String       @db.VarChar(20)
+  title          String       @db.VarChar(200)
+  details        String?      @db.Text
+  status         TaskStatus   @default(OPEN)
+  dueAt          DateTime
+  contactId      Int?
+  contact        Contact?     @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  callId         Int?
+  call           Call?        @relation(fields: [callId], references: [id], onDelete: SetNull)
+  assigneeId     Int?
+  assignee       User?        @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
+  resolution     String?      @db.Text
+  doneAt         DateTime?
+  createdAt      DateTime     @default(now())
 
-  @@index([status, dueAt])
+  @@index([organizationId, status, dueAt])
 }
 
 model Appointment {
-  id        Int               @id @default(autoincrement())
-  contactId Int?
-  contact   Contact?          @relation(fields: [contactId], references: [id], onDelete: SetNull)
-  callId    Int?
-  call      Call?             @relation(fields: [callId], references: [id], onDelete: SetNull)
-  startsAt  DateTime
-  label     String            @db.VarChar(120)
-  notes     String?           @db.Text
-  status    AppointmentStatus @default(BOOKED)
-  createdAt DateTime          @default(now())
+  id             Int               @id @default(autoincrement())
+  organizationId Int
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contactId      Int?
+  contact        Contact?          @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  callId         Int?
+  call           Call?             @relation(fields: [callId], references: [id], onDelete: SetNull)
+  startsAt       DateTime
+  label          String            @db.VarChar(120)
+  notes          String?           @db.Text
+  status         AppointmentStatus @default(BOOKED)
+  createdAt      DateTime          @default(now())
 
-  @@index([startsAt])
+  @@index([organizationId, startsAt])
 }
 
 model DoNotCall {
-  phone     String   @id @db.VarChar(20)
-  reason    String?  @db.VarChar(120)
-  createdAt DateTime @default(now())
+  organizationId Int
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  phone          String       @db.VarChar(20)
+  reason         String?      @db.VarChar(120)
+  createdAt      DateTime     @default(now())
+
+  @@id([organizationId, phone])
 }
 
 model KnowledgeDocument {
-  id           Int              @id @default(autoincrement())
-  title        String           @db.VarChar(200)
-  category     String           @db.VarChar(40)
-  status       DocStatus        @default(ACTIVE)
-  fileName     String?          @db.VarChar(200)
+  id             Int              @id @default(autoincrement())
+  organizationId Int
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  title          String           @db.VarChar(200)
+  category       String           @db.VarChar(40)
+  status         DocStatus        @default(ACTIVE)
+  fileName       String?          @db.VarChar(200)
   /// Pages (PDF) and characters read, shown in the knowledge list.
-  pages        Int?
-  chars        Int?
-  uploadedById Int?
-  uploadedBy   User?            @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
-  createdAt    DateTime         @default(now())
-  chunks       KnowledgeChunk[]
+  pages          Int?
+  chars          Int?
+  uploadedById   Int?
+  uploadedBy     User?            @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  /// Only this agent uses the document (empty = every agent of the organization).
+  agentId        Int?
+  agent          Agent?           @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  createdAt      DateTime         @default(now())
+  chunks         KnowledgeChunk[]
+
+  @@index([organizationId, status])
 }
 
 model KnowledgeChunk {
-  id         Int               @id @default(autoincrement())
-  documentId Int
-  document   KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
-  heading    String?           @db.VarChar(300)
-  text       String            @db.Text
-  position   Int
+  id             Int               @id @default(autoincrement())
+  organizationId Int
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  documentId     Int
+  document       KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  heading        String?           @db.VarChar(300)
+  text           String            @db.Text
+  position       Int
+
+  @@index([organizationId, documentId, position])
 }
 
-/// One row (id 1): business details and calling rules. API keys are never stored here.
+/// One row per organization: business details, calling rules and (encrypted) provider keys. Agents are in Agent.
 model Settings {
-  id               Int     @id @default(1)
-  businessName     String  @default("Your Business") @db.VarChar(120)
-  agentName        String  @default("Ava") @db.VarChar(60)
-  /// Vapi assistant used for outbound calls (inbound: set on the phone number in Vapi).
-  vapiAssistantId  String? @db.VarChar(80)
-  /// One or more Vapi phone number ids (comma-separated); outbound calls take turns.
-  vapiPhoneNumbers String? @db.VarChar(400)
-  defaultCountry   String  @default("+91") @db.VarChar(5)
-  timezone         String  @default("Asia/Kolkata") @db.VarChar(40)
-  callingStart     String  @default("09:00") @db.VarChar(5)
-  callingEnd       String  @default("21:00") @db.VarChar(5)
-  outboundEnabled  Boolean @default(false)
-  maxAttempts      Int     @default(3)
-  retryGapMinutes  Int     @default(240)
-  maxConcurrent    Int     @default(3)
-  /// Monthly Vapi spend limit in US dollars; the dialer pauses at this.
-  monthlyBudgetUsd Int     @default(100)
+  organizationId   Int          @id
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  businessName     String       @default("Your Business") @db.VarChar(120)
+  defaultCountry   String       @default("+91") @db.VarChar(5)
+  timezone         String       @default("Asia/Kolkata") @db.VarChar(40)
+  callingStart     String       @default("09:00") @db.VarChar(5)
+  callingEnd       String       @default("21:00") @db.VarChar(5)
+  outboundEnabled  Boolean      @default(false)
+  maxAttempts      Int          @default(3)
+  retryGapMinutes  Int          @default(240)
+  maxConcurrent    Int          @default(3)
+  /// Monthly provider spend limit in US dollars; the dialer pauses at this.
+  monthlyBudgetUsd Int          @default(100)
   /// Promise in follow-ups: "our team will get back within … hours".
-  followUpHours    Int     @default(24)
-  /// When true, all users must sign in with an authenticator app (2FA). False by default for smooth SaaS onboarding.
-  requireMfa       Boolean @default(false)
-  /// Allow new users to self-register on /signup.
-  allowSignup      Boolean @default(true)
-  /// Selected business industry template (GENERAL, REAL_ESTATE, TRAVEL, DOCTOR, HOUSEHOLD, FIELD_SERVICE, MARKETING).
-  industry         String  @default("GENERAL") @db.VarChar(32)
-  /// Voice agent language mode (AUTO, HINDI, ENGLISH, MULTI).
-  agentLanguage    String  @default("AUTO") @db.VarChar(20)
+  followUpHours    Int          @default(24)
 
   /// Voice providers, tried in this order (comma list of vapi, dograh). The next one takes over when one fails.
-  providerOrder    String  @default("vapi,dograh") @db.VarChar(40)
-  /// Twilio → this app → the first healthy provider for inbound calls (Twilio Voice URL = /api/twilio/voice).
-  inboundRouter    Boolean @default(true)
-  /// Vapi's Twilio inbound URL (saved by npm run vapi:setup after it imports the number).
-  vapiInboundUrl   String? @db.VarChar(300)
-  /// Dograh agent (workflow) UUID used for outbound calls.
-  dograhAgentUuid  String? @db.VarChar(80)
-  dograhBaseUrl    String  @default("https://app.dograh.com") @db.VarChar(200)
-  dograhInboundUrl String  @default("https://api.dograh.com/api/v1/telephony/inbound/run") @db.VarChar(300)
+  providerOrder    String       @default("vapi,dograh") @db.VarChar(40)
+  /// Twilio → this app → the first healthy provider for inbound calls.
+  inboundRouter    Boolean      @default(true)
+  /// Vapi's Twilio inbound URL (saved by "Connect Vapi" after it imports the number).
+  vapiInboundUrl   String?      @db.VarChar(300)
+  dograhBaseUrl    String       @default("https://app.dograh.com") @db.VarChar(200)
+  dograhInboundUrl String       @default("https://api.dograh.com/api/v1/telephony/inbound/run") @db.VarChar(300)
   dograhTelephonyConfigId Int?
   dograhFromNumberId      Int?
+
+  /// Provider keys and the webhook secret, AES-256-GCM encrypted with the server's ENCRYPTION_KEY.
+  vapiApiKeyEnc      String?    @db.Text
+  vapiPublicKey      String?    @db.VarChar(80)
+  dograhApiKeyEnc    String?    @db.Text
+  twilioAccountSid   String?    @db.VarChar(60)
+  twilioAuthTokenEnc String?    @db.Text
+  webhookSecretEnc   String?    @db.Text
+
+  /// The agent says "this call may be recorded" in its first sentence.
+  recordingDisclosure Boolean   @default(true)
+  /// Transcripts, extracted answers and recording links older than this are deleted (days).
+  retentionDays       Int       @default(365)
+
+  /// Bring-your-own provider keys (AES-256-GCM, write-only in the UI). Calls work without them on the voice
+  /// platform's own credit; with them, usage is billed to the workspace's own provider accounts.
+  openaiKeyEnc       String?    @db.Text
+  anthropicKeyEnc    String?    @db.Text
+  geminiKeyEnc       String?    @db.Text
+  groqKeyEnc         String?    @db.Text
+  openrouterKeyEnc   String?    @db.Text
+  deepseekKeyEnc     String?    @db.Text
+  elevenlabsKeyEnc   String?    @db.Text
+  deepgramKeyEnc     String?    @db.Text
+  cartesiaKeyEnc     String?    @db.Text
+  sarvamKeyEnc       String?    @db.Text
+  vonageApiKey       String?    @db.VarChar(80)
+  vonageApiSecretEnc String?    @db.Text
+  telnyxKeyEnc       String?    @db.Text
+  /// Which AI model provider this app uses for its own post-call analysis (openai | anthropic | google | groq | openrouter | deep-seek).
+  analysisProvider   String?    @db.VarChar(20)
+  /// Vapi credential ids created from the keys above: { "<provider>": "<credentialId>" }.
+  vapiCredentials    Json?
 }
 
-/// Health of each voice provider: a provider that ran out of credits (or is down) rests until cooldownUntil.
+/// Health of each voice provider per organization: a provider that ran out of credits (or is down) rests.
 model ProviderState {
-  id            String    @id @db.VarChar(12)
-  cooldownUntil DateTime?
-  lastError     String?   @db.VarChar(300)
-  lastErrorKind String?   @db.VarChar(12)
-  lastErrorAt   DateTime?
-  lastOkAt      DateTime?
-  failures      Int       @default(0)
+  organizationId Int
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  provider       String       @db.VarChar(12)
+  cooldownUntil  DateTime?
+  lastError      String?      @db.VarChar(300)
+  lastErrorKind  String?      @db.VarChar(12)
+  lastErrorAt    DateTime?
+  lastOkAt       DateTime?
+  failures       Int          @default(0)
+
+  @@id([organizationId, provider])
+}
+
+
+// ============================================================================================
+// Conversation Intelligence & Data Automation
+// The existing Call / CallMessage (transcript) / Call.recordingUrl tables are reused; these tables add
+// questionnaires, extracted answers, call analysis, events, exports, integrations and their logs.
+// Every row carries organizationId (tenant isolation through forOrg()).
+// ============================================================================================
+
+/// A set of questions an agent asks and records (e.g. "Property buyer qualification").
+model Questionnaire {
+  id             String               @id @default(uuid()) @db.Uuid
+  organizationId Int
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String               @db.VarChar(120)
+  description    String?              @db.Text
+  /// Saved as a reusable template (copied when used).
+  isTemplate     Boolean              @default(false)
+  /// Lead scoring: { rules: [{ fieldKey, operator, value, points, reason }], thresholds: { hot, warm } }.
+  scoring        Json?
+  active         Boolean              @default(true)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  deletedAt      DateTime?
+  fields         QuestionnaireField[]
+  agents         Agent[]
+  answers        ExtractedAnswer[]
+  analyses       CallAnalysis[]
+
+  @@index([organizationId, deletedAt])
+}
+
+/// One question. type: short_text | long_text | number | yes_no | multiple_choice | single_choice | date |
+/// phone | email | location | custom.
+model QuestionnaireField {
+  id              String              @id @default(uuid()) @db.Uuid
+  organizationId  Int
+  organization    Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  questionnaireId String              @db.Uuid
+  questionnaire   Questionnaire       @relation(fields: [questionnaireId], references: [id], onDelete: Cascade)
+  /// Stable machine key (column name in exports / Sheets), e.g. "budget".
+  key             String              @db.VarChar(40)
+  label           String              @db.VarChar(120)
+  /// What the agent asks, in its own words.
+  prompt          String              @db.Text
+  type            String              @db.VarChar(20)
+  required        Boolean             @default(false)
+  /// Choices for single/multiple choice.
+  options         Json?
+  /// { min, max, minLength, maxLength, pattern, futureOnly }.
+  validation      Json?
+  position        Int                 @default(0)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  deletedAt       DateTime?
+  /// Conditions that decide whether this question is asked.
+  conditions      QuestionCondition[] @relation("ConditionTarget")
+  dependents      QuestionCondition[] @relation("ConditionSource")
+  answers         ExtractedAnswer[]
+
+  @@index([questionnaireId, position])
+  @@index([organizationId])
+}
+
+/// Ask `field` only when the answer to `dependsOn` matches (operator: equals | not_equals | contains | gt | lt | answered).
+model QuestionCondition {
+  id               String             @id @default(uuid()) @db.Uuid
+  organizationId   Int
+  organization     Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  fieldId          String             @db.Uuid
+  field            QuestionnaireField @relation("ConditionTarget", fields: [fieldId], references: [id], onDelete: Cascade)
+  dependsOnFieldId String             @db.Uuid
+  dependsOn        QuestionnaireField @relation("ConditionSource", fields: [dependsOnFieldId], references: [id], onDelete: Cascade)
+  operator         String             @db.VarChar(20)
+  value            String?            @db.VarChar(200)
+  createdAt        DateTime           @default(now())
+
+  @@index([fieldId])
+}
+
+/// Raw, ordered events of a call (status changes, live transcript lines, tool calls) for live tracking.
+model CallEvent {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId Int
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  callId         Int
+  call           Call         @relation(fields: [callId], references: [id], onDelete: Cascade)
+  /// status | transcript | tool | answer | analysis
+  type           String       @db.VarChar(20)
+  payload        Json?
+  at             DateTime     @default(now())
+
+  @@index([callId, at])
+  @@index([organizationId, at])
+}
+
+/// Post-call intelligence for one call: summary, intent, interest, lead status and an explainable score.
+model CallAnalysis {
+  id                  String         @id @default(uuid()) @db.Uuid
+  organizationId      Int
+  organization        Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  callId              Int            @unique
+  call                Call           @relation(fields: [callId], references: [id], onDelete: Cascade)
+  questionnaireId     String?        @db.Uuid
+  questionnaire       Questionnaire? @relation(fields: [questionnaireId], references: [id], onDelete: SetNull)
+  /// live | analyzing | analyzed | failed
+  status              String         @default("live") @db.VarChar(20)
+  summary             String?        @db.Text
+  intent              String?        @db.VarChar(300)
+  /// high | medium | low | none
+  interestLevel       String?        @db.VarChar(10)
+  /// hot | warm | cold | not_interested | callback_required | qualified | disqualified
+  leadStatus          String?        @db.VarChar(20)
+  leadScore           Int?
+  /// [{ points, reason }] — why the score is what it is.
+  scoreReasons        Json?
+  objections          Json?
+  followUpRequired    Boolean        @default(false)
+  appointmentRequired Boolean        @default(false)
+  nextAction          String?        @db.Text
+  requiredAnswered    Int            @default(0)
+  requiredTotal       Int            @default(0)
+  /// rules | vapi | llm (what produced the analysis)
+  source              String?        @db.VarChar(20)
+  error               String?        @db.Text
+  analyzedAt          DateTime?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  @@index([organizationId, leadStatus])
+  @@index([organizationId, createdAt])
+}
+
+/// One answer to one question on one call. Corrections never overwrite: a newer row supersedes the old one.
+model ExtractedAnswer {
+  id              String              @id @default(uuid()) @db.Uuid
+  organizationId  Int
+  organization    Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  callId          Int
+  call            Call                @relation(fields: [callId], references: [id], onDelete: Cascade)
+  contactId       Int?
+  contact         Contact?            @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  questionnaireId String?             @db.Uuid
+  questionnaire   Questionnaire?      @relation(fields: [questionnaireId], references: [id], onDelete: SetNull)
+  fieldId         String?             @db.Uuid
+  field           QuestionnaireField? @relation(fields: [fieldId], references: [id], onDelete: SetNull)
+  fieldKey        String              @db.VarChar(40)
+  /// The customer's own words.
+  originalText    String              @db.Text
+  /// The validated value (number, ISO date, E.164 phone, option …).
+  normalizedValue Json?
+  confidence      Float               @default(0)
+  /// pending | extracted | verified | needs_clarification | failed
+  status          String              @db.VarChar(24)
+  /// live | post_call | manual
+  source          String              @db.VarChar(12)
+  /// The transcript line the answer came from.
+  evidence        String?             @db.Text
+  note            String?             @db.VarChar(300)
+  supersededAt    DateTime?
+  supersededById  String?             @db.Uuid
+  verifiedById    Int?
+  verifiedAt      DateTime?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  @@index([callId, fieldKey])
+  @@index([organizationId, status])
+  @@index([organizationId, createdAt])
+}
+
+/// An Excel / CSV export, built in the background; the file is kept 24 hours.
+model ExportJob {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId Int
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  requestedById  Int?
+  /// queued | running | done | failed | expired
+  status         String       @default("queued") @db.VarChar(12)
+  /// xlsx | csv
+  format         String       @db.VarChar(8)
+  filters        Json?
+  rowCount       Int?
+  fileName       String?      @db.VarChar(160)
+  file           Bytes?
+  error          String?      @db.Text
+  attempts       Int          @default(0)
+  createdAt      DateTime     @default(now())
+  startedAt      DateTime?
+  finishedAt     DateTime?
+  expiresAt      DateTime?
+
+  @@index([organizationId, createdAt])
+  @@index([status])
+}
+
+/// A connection to an outside system. type: n8n | webhook | google_sheets. Secrets live in configEnc (AES-GCM).
+model Integration {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId Int
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  type           String          @db.VarChar(20)
+  name           String          @db.VarChar(80)
+  configEnc      String          @db.Text
+  /// Events this integration receives (call.completed, lead.qualified …).
+  events         String[]
+  /// Payload / column mapping.
+  mapping        Json?
+  active         Boolean         @default(true)
+  lastSuccessAt  DateTime?
+  lastFailureAt  DateTime?
+  lastError      String?         @db.Text
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  deletedAt      DateTime?
+  logs           AutomationLog[]
+
+  @@index([organizationId, deletedAt])
+}
+
+/// Outbox + execution log: one row per event per integration. Retried with back-off; never sent twice.
+model AutomationLog {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId Int
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  integrationId  String       @db.Uuid
+  integration    Integration  @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  event          String       @db.VarChar(40)
+  idempotencyKey String       @db.VarChar(160)
+  /// queued | running | success | retrying | failed
+  status         String       @default("queued") @db.VarChar(12)
+  attempts       Int          @default(0)
+  nextAttemptAt  DateTime     @default(now())
+  payload        Json
+  responseCode   Int?
+  error          String?      @db.Text
+  durationMs     Int?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([integrationId, idempotencyKey])
+  @@index([status, nextAttemptAt])
+  @@index([organizationId, createdAt])
+}
+
+/// Workspace API token for the REST API (e.g. n8n pulling data). Only a SHA-256 hash is stored.
+model ApiToken {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId Int
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String       @db.VarChar(80)
+  prefix         String       @db.VarChar(16)
+  tokenHash      String       @unique @db.VarChar(64)
+  /// read | write
+  scopes         String[]
+  createdById    Int?
+  lastUsedAt     DateTime?
+  createdAt      DateTime     @default(now())
+  revokedAt      DateTime?
+
+  @@index([organizationId])
+}
+
+/// Payment-provider webhook events already processed (idempotency).
+model BillingEvent {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId Int?
+  provider       String   @db.VarChar(10)
+  eventId        String   @db.VarChar(120)
+  type           String   @db.VarChar(80)
+  createdAt      DateTime @default(now())
+
+  @@unique([provider, eventId])
+}
+
+
+/// A phone number connected through the voice platform: Twilio, Vonage, Telnyx, a SIP trunk (Plivo, Exotel,
+/// Tata Smartflo or any SIP provider) or a free Vapi number. Answered by one agent.
+model PhoneNumber {
+  id                String       @id @default(uuid()) @db.Uuid
+  organizationId    Int
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  agentId           Int?
+  agent             Agent?       @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  /// twilio | vonage | telnyx | sip | vapi
+  provider          String       @db.VarChar(12)
+  /// E.164 (or the SIP number as the trunk expects it)
+  number            String?      @db.VarChar(40)
+  label             String?      @db.VarChar(80)
+  /// SIP: the trunk vendor shown to the user (plivo | exotel | tata-smartflo | other)
+  carrier           String?      @db.VarChar(30)
+  vapiPhoneNumberId String?      @db.VarChar(80)
+  vapiCredentialId  String?      @db.VarChar(80)
+  /// Encrypted provider-specific settings (SIP gateway, username, password …)
+  configEnc         String?      @db.Text
+  status            String       @default("pending") @db.VarChar(20)
+  lastError         String?      @db.Text
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  @@index([organizationId])
 }

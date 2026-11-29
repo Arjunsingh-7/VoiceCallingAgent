@@ -1,245 +1,312 @@
 import Link from "next/link";
 import {
-  ArrowRight, BookOpen, Building2, CalendarCheck, CheckCircle2, GraduationCap, HeartPulse, Home as HomeIcon, Landmark, PhoneIncoming,
-  PhoneOutgoing, ShoppingBag, Wrench,
+  ArrowRight, ArrowUpRight, BookOpen, Building2, Check, GraduationCap, Hammer, HeartPulse, Home as HomeIcon, KeyRound,
+  Megaphone, PhoneCall, PhoneIncoming, PhoneOutgoing, Plane, Rocket, Shapes, ShieldCheck, Sparkles,
 } from "lucide-react";
-import { VoiceOrbDemo } from "@/components/VoiceOrbDemo";
+import { PAID_PLAN_IDS, PLANS, TRIAL_DAYS, formatInr } from "@/lib/billing/plans";
+import { greeting } from "@/lib/demo-bot";
+import { DEMO_INDUSTRIES, DEMO_PROFILES } from "@/lib/demo-content";
+import { industryOf } from "@/lib/industries";
 import { PAGES, breadcrumb, pageMetadata } from "@/lib/seo";
 import { siteUrl } from "@/lib/site";
+import { cn } from "@/lib/util";
 import { JsonLd, SiteFooter, SiteHeader } from "./_ui";
+import { Reveal } from "./Reveal";
+import { BotWidget, type BotAgent } from "./_landing/BotWidget";
+import { OpenBotButton } from "./_landing/OpenBotButton";
+import { ProductTour } from "./_landing/ProductTour";
+import s from "./_landing/landing.module.css";
 
 export const dynamic = "force-static";
 export const metadata = pageMetadata("home");
 
-/** Section heading in the classic corporate style: small rule + eyebrow, title, lead. */
+const SHORT: Record<string, string> = {
+  real_estate: "Real estate", travel: "Travel", healthcare: "Clinic", household: "Home services", field_services: "Field service", marketing: "Marketing", education: "Education",
+};
+
 function Heading({ eyebrow, title, lead, center = false }: { eyebrow: string; title: string; lead?: string; center?: boolean }) {
   return (
     <div className={center ? "mx-auto max-w-2xl text-center" : "max-w-2xl"}>
-      <p className={`flex items-center gap-2 text-[0.78rem] font-extrabold uppercase tracking-[0.18em] text-primary ${center ? "justify-center" : ""}`}>
-        <span className="h-0.5 w-6 rounded bg-primary" /> {eyebrow}
-      </p>
-      <h2 className="mt-3 text-[1.9rem] font-extrabold leading-tight tracking-[-0.03em] text-ink sm:text-[2.4rem]">{title}</h2>
-      {lead && <p className="mt-4 text-[1.02rem] leading-relaxed text-muted">{lead}</p>}
+      <p className="text-sm font-semibold text-accent">{eyebrow}</p>
+      <h2 className="mt-2 text-[1.75rem] font-bold leading-[1.15] tracking-[-0.03em] text-white sm:text-[2.25rem]">{title}</h2>
+      {lead && <p className="mt-4 text-[1.02rem] leading-relaxed text-night-text">{lead}</p>}
     </div>
   );
 }
 
-const SERVICES = [
-  {
-    icon: PhoneIncoming,
-    title: "AI receptionist",
-    body: "Picks up on the first ring at any hour, answers routine questions from your documents and books the caller in.",
-    href: "/inbound-call-answering",
-  },
-  {
-    icon: PhoneOutgoing,
-    title: "Outbound campaigns",
-    body: "Works through consented contact lists inside your calling hours, retries missed calls and respects every opt-out.",
-    href: "/outbound-calling",
-  },
-  {
-    icon: BookOpen,
-    title: "Knowledge-driven answers",
-    body: "Reads FAQs, policies and long manuals, then replies with the exact fact a caller asked for in one or two sentences.",
-    href: "/features",
-  },
-];
+function HeroWave() {
+  const bars = [18, 34, 52, 30, 64, 44, 80, 58, 36, 70, 92, 60, 40, 76, 50, 28, 62, 86, 54, 38, 68, 46, 24, 56, 72, 42, 30, 48, 20, 36, 58, 26];
+  return (
+    <div aria-hidden className={cn(s.wave, s.heroWave, "mx-auto h-20 max-w-xl justify-center sm:h-24")}>
+      {bars.map((h, i) => (
+        <span key={i} className={i % 7 === 3 ? "bg-accent" : "bg-[#10b981]"} style={{ height: `${h}%`, animationDelay: `${(i % 10) * 0.09}s` }} />
+      ))}
+    </div>
+  );
+}
 
 const FACTS = [
-  ["24 / 7", "Calls answered every day of the year"],
-  ["2", "Voice providers with automatic failover"],
-  ["7", "Actions the agent can take on a call"],
-  ["600+", "Page manuals read and searchable"],
+  ["24/7", "Calls answered, every day"],
+  ["< 1 s", "To find an answer in your documents"],
+  ["3", "Languages: English, Hindi, Hinglish"],
+  ["8", "Ready industry agents + your own"],
 ];
 
-const STEPS = [
-  ["01", "Connect", "Paste your Vapi, Twilio and optional Dograh keys and run the setup command."],
-  ["02", "Teach", "Upload FAQs, brochures or manuals and check answers in the knowledge tester."],
-  ["03", "Test", "Talk to the assistant from your browser before any customer hears it."],
-  ["04", "Go live", "Point callers at your number and switch on the dialer for outbound."],
+const JOBS = [
+  { icon: PhoneIncoming, title: "Inbound AI receptionist", body: "Picks up on the first ring at any hour, answers from your documents and books the caller in.", href: "/inbound-call-answering" },
+  { icon: PhoneOutgoing, title: "Outbound calling", body: "Calls consented leads inside your calling hours, retries missed calls and respects every opt-out.", href: "/outbound-calling" },
+  { icon: BookOpen, title: "Answers from your data", body: "Reads your FAQs, price lists, sheets and long PDFs, and replies with the exact fact asked for.", href: "/features" },
 ];
 
 const INDUSTRIES = [
-  { icon: GraduationCap, name: "Education & training", text: "Course details, fees, batch timings and counselling bookings." },
-  { icon: HeartPulse, name: "Clinics & healthcare", text: "Appointment requests, opening hours and visit preparation." },
-  { icon: HomeIcon, name: "Real estate", text: "Site-visit scheduling and first-round buyer qualification." },
-  { icon: Landmark, name: "Finance & insurance", text: "Renewal reminders, document checklists and callback requests." },
-  { icon: ShoppingBag, name: "Retail & e-commerce", text: "Order questions, store hours and return policies." },
-  { icon: Wrench, name: "Home & field services", text: "Job booking, technician slots and follow-up calls." },
+  { id: "real_estate", icon: Building2, name: "Real estate", text: "Qualifies buyers and renters, books site visits.", href: "/solutions/real-estate-ai-voice-agent" },
+  { id: "travel", icon: Plane, name: "Travel agencies", text: "Trip briefs, package questions, expert consultations.", href: "/solutions/travel-agency-ai-voice-agent" },
+  { id: "healthcare", icon: HeartPulse, name: "Doctors & clinics", text: "Appointments and reminders, emergencies routed to 112 first.", href: "/solutions/doctor-appointment-ai-receptionist" },
+  { id: "household", icon: HomeIcon, name: "Household services", text: "Cleaning, plumbing, electrical and pest-control visits.", href: "/solutions/household-services-booking-ai" },
+  { id: "field_services", icon: Hammer, name: "Field services", text: "Installations, AMC and repair jobs with warranty details.", href: "/solutions/field-service-booking-ai-agent" },
+  { id: "marketing", icon: Megaphone, name: "Marketing agencies", text: "Qualifies prospects by goal and budget, books discovery calls.", href: "/solutions/marketing-agency-ai-voice-agent" },
+  { id: "education", icon: GraduationCap, name: "Education & coaching", text: "Course enquiries, demo classes and admission counselling.", href: "/demo?industry=education" },
+  { id: "custom", icon: Shapes, name: "Your own service", text: "Write the role, goals and questions for any other business.", href: "/signup" },
+];
+
+const STEPS = [
+  { icon: KeyRound, title: "Add your API keys", body: "Paste your Vapi, telephony and AI-model keys once in Connections. Each key is encrypted and tested on the spot." },
+  { icon: PhoneCall, title: "Pick an agent and a number", body: "Choose an industry agent (or write your own), upload your FAQ and attach a Twilio, Vonage, Telnyx or SIP number." },
+  { icon: Rocket, title: "Go live", body: "Run a test call in the browser, then let it answer inbound calls and call back your leads — results land in your CRM." },
+];
+
+const INTEGRATIONS = ["Vapi", "Twilio", "Vonage", "Telnyx", "SIP trunks", "Sarvam", "OpenAI", "Anthropic", "Google Gemini", "Groq", "ElevenLabs", "Deepgram", "Cartesia", "n8n", "Google Sheets", "Webhooks", "REST API", "Razorpay", "Stripe"];
+
+const FAQ: [string, string][] = [
+  ["Does the agent really speak Hindi and Hinglish?", "Yes. On calls the agent follows the caller's language — English, Hindi or a mix — and writes Hindi in Devanagari so the voice pronounces it naturally."],
+  ["Do I need my own API keys?", "Yes. You bring your own voice-platform (Vapi), telephony and AI-model keys, so you pay providers directly at their rates. Paste them once in Connections — most providers have a free tier to start with."],
+  ["Can it handle many calls at once?", "Each call runs on your voice platform, so concurrency follows the lines and limits of your Vapi and telephony account. The outbound dialer respects a per-workspace limit you set."],
+  ["Is my data separate from other businesses?", "Yes. Every workspace is isolated: a new account starts empty and can never see another account's contacts, calls or recordings. Keys are encrypted at rest."],
+  ["Can I download recordings and export to Excel?", "Yes. Recordings play and download from each call page, and contacts, calls and extracted answers export to Excel or CSV — or sync to Google Sheets and n8n automatically."],
+  [`What happens after the ${TRIAL_DAYS}-day trial?`, "Pick Starter, Growth or Pro. If you don't, your data stays safe but calling and integrations pause until you choose a plan."],
 ];
 
 export default function Home() {
   const site = siteUrl();
+  const bots: BotAgent[] = DEMO_INDUSTRIES.map((id) => {
+    const p = DEMO_PROFILES[id];
+    return { industry: id, label: SHORT[id] ?? id, agentName: industryOf(id).agentName, business: p.business, greeting: greeting(id, "en"), greetingHi: greeting(id, "hi"), suggestions: p.suggestions };
+  });
+  const demoIds = new Set<string>(DEMO_INDUSTRIES);
+
   return (
     <>
       <JsonLd
         data={[
           { "@context": "https://schema.org", "@type": "Organization", name: "MultiVoice", url: site, logo: `${site}/logo.svg` },
           { "@context": "https://schema.org", "@type": "SoftwareApplication", name: "MultiVoice Calling Agent", applicationCategory: "BusinessApplication", operatingSystem: "Web", url: site, description: PAGES.home.description },
+          { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: FAQ.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })) },
           breadcrumb("home"),
         ]}
       />
       <SiteHeader current="home" />
-      <main>
+      <main className="overflow-x-clip bg-night text-white">
         {/* Hero */}
-        <section className="relative overflow-hidden border-b border-blue-100/70 bg-gradient-to-b from-white to-[#eef4ff]">
-          <div className="mx-auto grid max-w-6xl items-center gap-12 px-4 pb-16 pt-14 sm:px-6 md:pt-20 lg:grid-cols-[1.05fr_1fr] lg:pb-24">
-            <div>
-              <h1 className="text-[2.35rem] font-extrabold leading-[1.08] tracking-[-0.035em] text-ink sm:text-[3.1rem] lg:text-[3.5rem]">
-                The phone agent that answers, follows up and <span className="text-primary">books the next step</span>.
-              </h1>
-              <p className="mt-6 max-w-xl text-[1.08rem] leading-relaxed text-muted">
-                MultiVoice gives your business a trained AI voice on every line. It handles enquiries around the clock, calls back the leads
-                your team could not reach, and records each conversation in a CRM your staff already understand.
-              </p>
-              <div className="mt-8 flex flex-wrap gap-3">
-                <Link href="/login" className="btn h-12 rounded-xl px-7 text-base">Get started <ArrowRight size={18} /></Link>
-                <Link href="/features" className="btn btn-ghost h-12 rounded-xl px-7 text-base">Explore features</Link>
-              </div>
-              <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm font-semibold text-ink-2">
-                {["No long-term contract", "Set up in an afternoon", "Your data, your database"].map((t) => (
-                  <li key={t} className="flex items-center gap-1.5"><CheckCircle2 size={17} className="text-emerald-600" /> {t}</li>
-                ))}
-              </ul>
+        <section className="relative overflow-hidden px-4 pb-14 pt-14 text-center sm:px-6 sm:pt-20">
+          <div aria-hidden className={cn(s.grid, "absolute inset-0")} />
+          <div aria-hidden className={cn(s.orb, "-left-24 top-10 h-72 w-72 bg-emerald-500/25")} />
+          <div aria-hidden className={cn(s.orb, "-right-20 top-40 h-80 w-80 bg-teal-400/15")} style={{ animationDelay: "-6s" }} />
+          <div className="relative">
+            <p className="inline-flex items-center gap-2 rounded-full border border-accent/25 bg-accent/10 px-3.5 py-1.5 text-xs font-semibold text-accent">
+              <Sparkles size={13} /> AI voice agents in English, Hindi &amp; Hinglish
+            </p>
+            <h1 className="mx-auto mt-6 max-w-4xl text-[2.4rem] font-bold leading-[1.06] tracking-[-0.04em] text-white sm:text-[3.4rem] lg:text-[4rem]">
+              Every call answered.<br className="hidden sm:block" /> <span className="bg-[linear-gradient(90deg,#6ee7b7,#34d399,#a7f3d0)] bg-clip-text text-transparent">Like a person would.</span>
+            </h1>
+            <p className="mx-auto mt-6 max-w-2xl text-[1.05rem] leading-relaxed text-night-text sm:text-lg">
+              MultiVoice puts a natural-sounding AI agent on every line of your business. It answers from your own documents, books
+              appointments, calls back leads, verifies every answer and sends the results to your CRM, Excel and n8n.
+            </p>
+            <div className="mt-8 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
+              <Link href="/signup" className="btn btn-lg">Start {TRIAL_DAYS}-day free trial <ArrowRight size={18} /></Link>
+              <OpenBotButton className="btn btn-lg btn-outline-white" />
             </div>
+            <p className="mt-4 text-xs text-night-text">No payment details to sign up · bring your own Vapi &amp; telephony keys</p>
+          </div>
+          <Reveal delay={0.1} className="relative mt-10">
+            <HeroWave />
+          </Reveal>
+        </section>
 
-            <div className="relative">
-              <VoiceOrbDemo publicKey={process.env.NEXT_PUBLIC_VAPI_PUBLIC_KEY ?? ""} />
+        {/* Product tour */}
+        <section id="tour" aria-labelledby="tour-title" className="relative px-4 pb-20 sm:px-6">
+          <div className="mx-auto max-w-5xl">
+            <div className="mb-8 text-center">
+              <p className="text-sm font-semibold text-accent">Product tour</p>
+              <h2 id="tour-title" className="mt-2 text-[1.75rem] font-bold leading-[1.15] tracking-[-0.03em] sm:text-[2.25rem]">The whole platform in 30 seconds</h2>
             </div>
+            <ProductTour />
           </div>
         </section>
 
-        {/* Integration strip */}
-        <section className="border-b border-blue-100/70 bg-white">
-          <div className="mx-auto flex max-w-6xl flex-col items-center gap-5 px-4 py-8 sm:px-6 md:flex-row md:justify-between">
-            <p className="text-sm font-semibold text-muted">Built on proven infrastructure</p>
-            <ul className="flex flex-wrap items-center justify-center gap-x-10 gap-y-3 text-lg font-extrabold tracking-tight text-slate-400">
-              {["Vapi", "Twilio", "Dograh", "Supabase", "Vercel"].map((b) => <li key={b}>{b}</li>)}
-            </ul>
-          </div>
-        </section>
-
-        {/* Services */}
-        <section className="bg-white py-20">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <Heading center eyebrow="What we do" title="Three ways the agent grows your business" lead="Choose one to start with. They share the same knowledge, the same contacts and the same dashboard." />
-            <div className="mt-12 grid gap-6 md:grid-cols-3">
-              {SERVICES.map((s) => (
-                <Link key={s.title} href={s.href} className="group rounded-2xl border border-blue-100 bg-white p-7 shadow-[0_1px_2px_rgb(15_42_107/0.04)] transition-all hover:-translate-y-1 hover:border-blue-200 hover:shadow-[0_24px_48px_-24px_rgb(15_42_107/0.35)]">
-                  <span className="grid h-14 w-14 place-items-center rounded-2xl bg-primary-soft text-primary transition-colors group-hover:bg-primary group-hover:text-white"><s.icon size={26} /></span>
-                  <h3 className="mt-6 text-xl font-bold text-ink">{s.title}</h3>
-                  <p className="mt-3 text-[0.95rem] leading-relaxed text-muted">{s.body}</p>
-                  <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-bold text-primary">Learn more <ArrowRight size={15} className="transition-transform group-hover:translate-x-1" /></span>
-                </Link>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* About split */}
-        <section className="bg-[#f4f7fd] py-20">
-          <div className="mx-auto grid max-w-6xl items-center gap-12 px-4 sm:px-6 lg:grid-cols-2">
-            <div className="relative order-2 lg:order-1">
-              <div className="rounded-[1.6rem] border border-blue-100 bg-white p-6 shadow-[0_30px_60px_-36px_rgb(15_42_107/0.4)]">
-                <p className="text-sm font-bold text-ink">Calls handled this week</p>
-                <div className="mt-4 flex h-40 items-end gap-3" aria-hidden>
-                  {[42, 58, 51, 70, 64, 78, 86].map((h, i) => (
-                    <div key={i} className="flex h-full flex-1 flex-col items-center justify-end gap-2">
-                      <div className="w-full rounded-t-lg bg-gradient-to-t from-blue-700 to-sky-400" style={{ height: `${h}%` }} />
-                      <span className="text-[0.68rem] font-bold text-muted">{["M", "T", "W", "T", "F", "S", "S"][i]}</span>
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-5 grid grid-cols-3 gap-3 border-t border-blue-50 pt-4 text-center">
-                  {[["Answered", "Every call"], ["Follow-ups", "Tracked"], ["Bookings", "Confirmed"]].map(([k, v]) => (
-                    <div key={k}><p className="text-sm font-extrabold text-ink">{v}</p><p className="text-[0.7rem] font-semibold text-muted">{k}</p></div>
-                  ))}
-                </div>
-              </div>
-            </div>
-            <div className="order-1 lg:order-2">
-              <Heading eyebrow="Why MultiVoice" title="A calm, consistent voice for every customer" lead="Human teams get busy, tired and booked up. The agent gives the same accurate answer at 2 pm and at 2 am, and knows when to hand over to a person." />
-              <ul className="mt-7 space-y-3.5">
-                {[
-                  "Answers only from your approved material, never invented prices",
-                  "Books appointments and callbacks against real dates",
-                  "Hands unanswered questions to your team with the caller’s exact words",
-                  "Keeps going when one voice provider has an outage",
-                  "Protected by two-factor sign-in, roles and an audit trail",
-                ].map((t) => (
-                  <li key={t} className="flex items-start gap-3 text-[0.98rem] text-ink-2"><CheckCircle2 size={20} className="mt-0.5 shrink-0 text-primary" /> {t}</li>
-                ))}
-              </ul>
-              <Link href="/integrations" className="btn mt-8 h-12 rounded-xl px-6">How it works <ArrowRight size={17} /></Link>
-            </div>
-          </div>
-        </section>
-
-        {/* Facts band */}
-        <section className="bg-navy py-16 text-white">
-          <div className="mx-auto grid max-w-6xl gap-8 px-4 text-center sm:grid-cols-2 sm:px-6 lg:grid-cols-4">
+        {/* Facts */}
+        <section className="border-y border-white/10 bg-night-2">
+          <dl className="mx-auto grid max-w-6xl grid-cols-2 px-4 sm:px-6 lg:grid-cols-4 lg:divide-x lg:divide-white/10">
             {FACTS.map(([n, t]) => (
-              <div key={t}>
-                <p className="text-[2.8rem] font-extrabold leading-none tracking-[-0.03em] text-white">{n}</p>
-                <p className="mt-3 text-sm text-white/70">{t}</p>
+              <div key={t} className="px-2 py-8 text-center lg:px-6">
+                <dt className="sr-only">{t}</dt>
+                <dd className="text-[2rem] font-bold leading-none tracking-[-0.03em] text-white sm:text-[2.4rem]">{n}</dd>
+                <dd className="mt-2 text-sm text-night-text">{t}</dd>
               </div>
             ))}
-          </div>
+          </dl>
         </section>
 
-        {/* Process */}
-        <section className="bg-white py-20">
+        {/* What it does */}
+        <section className="py-20">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <Heading center eyebrow="How it works" title="From sign-up to first call in four steps" />
-            <ol className="relative mt-14 grid gap-8 md:grid-cols-4">
-              <span aria-hidden className="absolute left-[12%] right-[12%] top-7 hidden h-px bg-blue-200 md:block" />
-              {STEPS.map(([n, t, b]) => (
-                <li key={n} className="relative text-center">
-                  <span className="relative mx-auto grid h-14 w-14 place-items-center rounded-full border-4 border-white bg-primary text-base font-extrabold text-white shadow-[0_10px_24px_-10px_rgb(37_99_235/0.9)]">{n}</span>
-                  <h3 className="mt-5 text-lg font-bold text-ink">{t}</h3>
-                  <p className="mx-auto mt-2 max-w-[15rem] text-sm leading-relaxed text-muted">{b}</p>
-                </li>
+            <Heading eyebrow="What it does" title="One agent, three jobs your team never has time for" lead="They share the same knowledge, the same contacts and the same dashboard." />
+            <div className="mt-10 grid gap-4 md:grid-cols-3">
+              {JOBS.map((j, i) => (
+                <Reveal key={j.title} delay={i * 0.06}>
+                  <Link href={j.href} className={cn(s.glass, "group block h-full rounded-2xl p-6 transition-transform hover:-translate-y-0.5")}>
+                    <span className="grid h-11 w-11 place-items-center rounded-xl bg-accent/12 text-accent"><j.icon size={22} /></span>
+                    <h3 className="mt-4 text-lg font-bold text-white">{j.title}</h3>
+                    <p className="mt-2 leading-relaxed text-night-text">{j.body}</p>
+                    <span className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-white group-hover:text-accent">Learn more <ArrowUpRight size={15} /></span>
+                  </Link>
+                </Reveal>
               ))}
-            </ol>
+            </div>
           </div>
         </section>
 
         {/* Industries */}
-        <section className="bg-[#f4f7fd] py-20">
+        <section className="bg-night-2 py-20">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <div className="flex flex-wrap items-end justify-between gap-6">
-              <Heading eyebrow="Industries" title="Made for businesses that live on the phone" />
-              <Link href="/faq" className="btn btn-ghost">Common questions</Link>
+              <Heading eyebrow="Industries" title="Ready-made agents — or build your own" lead="Each agent knows its industry's questions, rules and booking flow. Try any of them in the chat bot." />
+              <Link href="/solutions" className="btn btn-outline-white">All solutions <ArrowRight size={16} /></Link>
             </div>
-            <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {INDUSTRIES.map((i) => (
-                <div key={i.name} className="flex gap-4 rounded-2xl border border-blue-100 bg-white p-6">
-                  <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary"><i.icon size={22} /></span>
-                  <div>
-                    <h3 className="font-bold text-ink">{i.name}</h3>
-                    <p className="mt-1.5 text-sm leading-relaxed text-muted">{i.text}</p>
+            <ul className="mt-10 grid grid-cols-2 gap-3 lg:grid-cols-4">
+              {INDUSTRIES.map((ind) => (
+                <li key={ind.id} className={cn(s.glass, "flex flex-col rounded-2xl p-4 sm:p-5")}>
+                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-accent/12 text-accent"><ind.icon size={20} /></span>
+                  <Link href={ind.href} className="mt-3 font-semibold text-white hover:text-accent">{ind.name}</Link>
+                  <p className="mt-1 flex-1 text-[0.8rem] leading-relaxed text-night-text sm:text-sm">{ind.text}</p>
+                  {demoIds.has(ind.id) ? (
+                    <OpenBotButton industry={ind.id} className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-accent hover:underline">
+                      Talk to {industryOf(ind.id).agentName} <ArrowRight size={14} />
+                    </OpenBotButton>
+                  ) : (
+                    <Link href="/signup" className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-accent hover:underline">Create your agent <ArrowRight size={14} /></Link>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        {/* How it works */}
+        <section className="py-20">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6">
+            <Heading center eyebrow="How it works" title="Just add your API keys — and go live" />
+            <div className="relative mt-12">
+              <div aria-hidden className="absolute left-[16%] right-[16%] top-7 hidden h-px bg-[linear-gradient(90deg,transparent,rgb(110_231_183/0.5),transparent)] md:block" />
+              <ol className="relative grid gap-8 md:grid-cols-3 md:gap-4">
+                {STEPS.map((st, i) => (
+                  <li key={st.title} className="text-center">
+                    <Reveal delay={i * 0.1}>
+                      <span className="relative mx-auto grid h-14 w-14 place-items-center rounded-2xl border border-accent/30 bg-night text-accent shadow-[0_0_40px_-10px_rgb(110_231_183/0.6)]"><st.icon size={22} /></span>
+                      <p className="mt-4 text-xs font-bold uppercase tracking-widest text-accent">Step {i + 1}</p>
+                      <h3 className="mt-1 text-lg font-bold">{st.title}</h3>
+                      <p className="mx-auto mt-2 max-w-xs leading-relaxed text-night-text">{st.body}</p>
+                    </Reveal>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
+        </section>
+
+        {/* Integrations */}
+        <section aria-labelledby="int-title" className="border-y border-white/10 bg-night-2 py-14">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6">
+            <p id="int-title" className="text-center text-sm font-semibold text-night-text">Works with the voice, telephony, AI and automation tools you already use</p>
+          </div>
+          <div className={cn(s.marqueeWrap, "relative mt-6 overflow-hidden [mask-image:linear-gradient(90deg,transparent,#000_10%,#000_90%,transparent)] motion-reduce:hidden")}>
+            <div className={s.marquee}>
+              {[0, 1].map((copy) => (
+                <ul key={copy} aria-hidden={copy === 1 || undefined} className="flex shrink-0 gap-3 pr-3">
+                  {INTEGRATIONS.map((n) => (
+                    <li key={n} className="whitespace-nowrap rounded-full border border-white/12 bg-white/[0.04] px-4 py-2 text-sm font-semibold text-white/85">{n}</li>
+                  ))}
+                </ul>
+              ))}
+            </div>
+          </div>
+          <ul className="mx-auto mt-6 hidden max-w-4xl flex-wrap justify-center gap-2 px-4 motion-reduce:flex">
+            {INTEGRATIONS.map((n) => <li key={n} className="rounded-full border border-white/12 bg-white/[0.04] px-3 py-1.5 text-sm font-semibold text-white/85">{n}</li>)}
+          </ul>
+          <p className="mt-6 text-center text-xs text-night-text"><Link href="/integrations" className="font-semibold text-accent hover:underline">See all integrations</Link> · names are trademarks of their owners</p>
+        </section>
+
+        {/* Pricing teaser */}
+        <section className="py-20">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6">
+            <Heading center eyebrow="Pricing" title={`Start free for ${TRIAL_DAYS} days`} lead="Every plan includes the CRM, knowledge base and Conversation Intelligence. Voice and telephony minutes are billed by your own providers." />
+            <div className="mt-10 grid gap-4 md:grid-cols-3">
+              {PAID_PLAN_IDS.map((id) => {
+                const p = PLANS[id];
+                return (
+                  <div key={id} className={cn(s.glass, "relative flex flex-col rounded-2xl p-6", p.popular && "ring-1 ring-accent/60")}>
+                    {p.popular && <span className="absolute -top-3 left-6 rounded-full bg-accent px-2.5 py-0.5 text-xs font-bold text-night">Most popular</span>}
+                    <p className="font-bold text-white">{p.name}</p>
+                    <p className="text-sm text-night-text">{p.tagline}</p>
+                    <p className="mt-4"><span className="text-3xl font-bold tracking-tight text-white">{formatInr(p.inr.monthly)}</span><span className="text-sm text-night-text"> / month</span></p>
+                    <ul className="mt-5 flex-1 space-y-2">
+                      {p.features.map((f) => (
+                        <li key={f} className="flex items-start gap-2 text-sm text-white/85"><Check size={15} className="mt-0.5 shrink-0 text-accent" /> {f}</li>
+                      ))}
+                    </ul>
+                    <Link href="/signup" className={cn("btn mt-6", !p.popular && "btn-outline-white")}>Start free trial</Link>
                   </div>
-                </div>
+                );
+              })}
+            </div>
+            <p className="mt-5 text-center text-sm text-night-text"><Link href="/pricing" className="font-semibold text-accent hover:underline">Compare plans</Link> · pay with Razorpay (UPI, cards) or Stripe</p>
+          </div>
+        </section>
+
+        {/* FAQ */}
+        <section className="bg-night-2 py-20">
+          <div className="mx-auto grid max-w-6xl gap-10 px-4 sm:px-6 lg:grid-cols-[0.8fr_1.2fr] lg:gap-16">
+            <div>
+              <Heading eyebrow="FAQ" title="Questions people ask before they start" />
+              <p className="mt-5 flex items-center gap-2 text-sm text-night-text"><ShieldCheck size={16} className="text-accent" /> <Link href="/security" className="font-semibold text-white hover:text-accent">How we protect your data</Link></p>
+            </div>
+            <div className="divide-y divide-white/10 border-y border-white/10">
+              {FAQ.map(([q, a]) => (
+                <details key={q} className="group py-4">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-semibold text-white [&::-webkit-details-marker]:hidden">
+                    {q}
+                    <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/5 text-accent transition-transform group-open:rotate-45">+</span>
+                  </summary>
+                  <p className="mt-3 leading-relaxed text-night-text">{a}</p>
+                </details>
               ))}
             </div>
           </div>
         </section>
 
         {/* CTA */}
-        <section className="bg-white py-20">
+        <section className="py-20">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="relative overflow-hidden rounded-[1.8rem] bg-gradient-to-r from-blue-700 via-blue-600 to-sky-500 px-6 py-12 text-white sm:px-12">
-              <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-white/10" />
-              <div aria-hidden className="pointer-events-none absolute -bottom-32 right-40 h-72 w-72 rounded-full bg-white/10" />
+            <div className="panel-brand relative overflow-hidden rounded-2xl px-6 py-12 sm:px-12 sm:py-14">
+              <div aria-hidden className={cn(s.orb, "-right-10 -top-16 h-64 w-64 bg-white/15")} />
               <div className="relative flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between">
                 <div className="max-w-xl">
-                  <Building2 className="text-white/80" />
-                  <h2 className="mt-3 text-[1.8rem] font-extrabold leading-tight tracking-[-0.03em] sm:text-[2.2rem]">Ready to let the agent take tonight’s calls?</h2>
-                  <p className="mt-3 text-white/85">Sign in, upload one document and hear your assistant answer from it in under ten minutes.</p>
+                  <h2 className="text-[1.8rem] font-bold leading-tight tracking-[-0.03em] sm:text-[2.2rem]">Let your agent take tonight’s calls.</h2>
+                  <p className="mt-3 text-white/85">Create a workspace, add your keys, upload one document and hear your agent answer from it in minutes.</p>
                 </div>
-                <div className="flex flex-wrap gap-3">
-                  <Link href="/login" className="btn btn-white h-12 rounded-xl px-7">Get started <ArrowRight size={17} /></Link>
-                  <Link href="/integrations" className="btn h-12 rounded-xl border-white/40 bg-white/10 px-7 shadow-none">See the platform</Link>
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <Link href="/signup" className="btn btn-lg btn-white">Start free trial <ArrowRight size={17} /></Link>
+                  <OpenBotButton className="btn btn-lg btn-outline-white" />
                 </div>
               </div>
             </div>
@@ -247,6 +314,7 @@ export default function Home() {
         </section>
       </main>
       <SiteFooter />
+      <BotWidget agents={bots} />
     </>
   );
 }

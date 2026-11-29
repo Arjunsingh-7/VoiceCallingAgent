@@ -1,69 +1,58 @@
 "use client";
 
-import { useActionState, useState } from "react";
-import { ArrowRight, Eye, EyeOff } from "lucide-react";
-import { AGENT_LANGUAGES, INDUSTRIES, INDUSTRY_META, LANGUAGE_META } from "@/lib/industries";
-import { MIN_PASSWORD_LENGTH } from "@/lib/auth/password";
+import { useActionState, useEffect, useRef, useState } from "react";
+import { ArrowRight } from "lucide-react";
 import { signup } from "../actions";
 
-export function SignupForm({ isFirstUser }: { isFirstUser: boolean }) {
+/** After the account is created, `onCreated` turns the card to "Sign in" (no automatic sign-in). */
+export function SignupForm({ industries, initial, onCreated }: { industries: string[]; initial?: string; onCreated: (email: string, message: string) => void }) {
   const [state, action, pending] = useActionState(signup, undefined);
-  const [show, setShow] = useState(false);
-
+  // Coming from a solution page (?industry=…) pre-selects that agent in the welcome step; otherwise it is chosen there.
+  const industry = industries.includes(initial ?? "") ? initial! : "";
+  const [tz, setTz] = useState("");
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    try {
+      setTz(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    } catch {
+      /* keep default */
+    }
+  }, []);
+  useEffect(() => {
+    if (state?.created && state.email) {
+      form.current?.reset();
+      onCreated(state.email, state.ok ?? "Account created. Sign in to continue.");
+    }
+  }, [state, onCreated]);
+  const error = state?.created ? undefined : state?.error;
   return (
-    <form action={action} className="mt-5 space-y-3.5">
-      <div>
-        <label htmlFor="name" className="text-sm font-semibold">Full name</label>
-        <input id="name" name="name" type="text" required placeholder="Alex Sharma" defaultValue={state?.name} className="input mt-1 h-11" />
-      </div>
-      <div>
-        <label htmlFor="email" className="text-sm font-semibold">Work email</label>
-        <input id="email" name="email" type="email" autoComplete="email" required placeholder="you@company.com" defaultValue={state?.email} className="input mt-1 h-11" />
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label htmlFor="industry" className="text-sm font-semibold">Industry preset</label>
-          <select id="industry" name="industry" defaultValue={state?.industry ?? "GENERAL"} className="input mt-1 h-11 text-sm">
-            {INDUSTRIES.map((k) => (
-              <option key={k} value={k}>{INDUSTRY_META[k].label}</option>
-            ))}
-          </select>
+    <form ref={form} action={action} className="space-y-4">
+      {industry && <input type="hidden" name="industry" value={industry} />}
+      <input type="hidden" name="timezone" value={tz} />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="sm:col-span-2">
+          <label htmlFor="company" className="text-sm font-semibold">Company name</label>
+          <input id="company" name="company" required maxLength={120} autoComplete="organization" className="input mt-1.5 h-12" />
         </div>
         <div>
-          <label htmlFor="agentLanguage" className="text-sm font-semibold">Voice language</label>
-          <select id="agentLanguage" name="agentLanguage" defaultValue={state?.agentLanguage ?? "AUTO"} className="input mt-1 h-11 text-sm">
-            {AGENT_LANGUAGES.map((k) => (
-              <option key={k} value={k}>{LANGUAGE_META[k].label}</option>
-            ))}
-          </select>
+          <label htmlFor="name" className="text-sm font-semibold">Your name</label>
+          <input id="name" name="name" required maxLength={120} autoComplete="name" className="input mt-1.5 h-12" />
+        </div>
+        <div>
+          <label htmlFor="signup-email" className="text-sm font-semibold">Work email</label>
+          <input id="signup-email" name="email" type="email" required maxLength={160} autoComplete="email" defaultValue={error ? state?.email : undefined} key={error ? state?.email : "e"} className="input mt-1.5 h-12" />
+        </div>
+        <div className="sm:col-span-2">
+          <label htmlFor="signup-password" className="text-sm font-semibold">Password</label>
+          <input id="signup-password" name="password" type="password" required minLength={12} autoComplete="new-password" placeholder="At least 12 characters" className="input mt-1.5 h-12" />
         </div>
       </div>
-      <div>
-        <label htmlFor="password" className="text-sm font-semibold">Password</label>
-        <div className="relative mt-1">
-          <input
-            id="password"
-            name="password"
-            type={show ? "text" : "password"}
-            autoComplete="new-password"
-            required
-            minLength={MIN_PASSWORD_LENGTH}
-            placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`}
-            className="input h-11 pr-10"
-          />
-          <button
-            type="button"
-            onClick={() => setShow((v) => !v)}
-            aria-label={show ? "Hide password" : "Show password"}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-ink"
-          >
-            {show ? <EyeOff size={17} /> : <Eye size={17} />}
-          </button>
-        </div>
-      </div>
-      {state?.error && <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2.5 text-sm text-rose-700 ring-1 ring-rose-600/15">{state.error}</p>}
-      <button type="submit" disabled={pending} className="btn h-11 w-full rounded-xl text-[0.95rem]">
-        {pending ? "Creating workspace…" : <>{isFirstUser ? "Create Super Admin & Start" : "Create account"} <ArrowRight size={17} /></>}
+      <label className="flex items-start gap-2 text-sm text-ink-2">
+        <input type="checkbox" name="terms" required className="mt-0.5" /> I agree to use the agent only for calls my business is allowed to make, with the consent of the people called.
+      </label>
+      {error && <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2.5 text-sm text-rose-700 ring-1 ring-rose-600/15">{error}</p>}
+      <button type="submit" disabled={pending} className="btn btn-lg w-full">
+        {pending ? "Creating your workspace…" : <>Create my workspace <ArrowRight size={17} /></>}
       </button>
     </form>
   );

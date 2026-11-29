@@ -1,36 +1,35 @@
 "use client";
 
-import { useActionState, useState } from "react";
-import { ArrowRight, Eye, EyeOff } from "lucide-react";
+import Link from "next/link";
+import { useActionState } from "react";
+import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { login } from "../actions";
 
-export function LoginForm({ next }: { next?: string }) {
+/** `email` / `notice` come from the sign-up face after a new account was created. */
+export function LoginForm({ next, email, notice }: { next?: string; email?: string; notice?: string }) {
   const [state, action, pending] = useActionState(login, undefined);
-  const [show, setShow] = useState(false);
-
+  const prefill = state?.email ?? email ?? "";
   return (
-    <form action={action} className="mt-6 space-y-4">
+    <form action={action} className="space-y-4">
       <input type="hidden" name="next" value={next ?? ""} />
+      {notice && !state?.error && (
+        <p role="status" className="flex gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 text-sm text-emerald-800 ring-1 ring-emerald-600/20">
+          <CheckCircle2 size={17} className="mt-0.5 shrink-0" /> {notice}
+        </p>
+      )}
       <div>
-        <label htmlFor="email" className="text-sm font-semibold">Work email</label>
-        <input id="email" name="email" type="email" autoComplete="username" placeholder="you@company.com" required defaultValue={state?.email} key={state?.email ?? "email"} className="input mt-1.5 h-11" />
+        <label htmlFor="login-email" className="text-sm font-semibold">Work email</label>
+        <input id="login-email" name="email" type="email" autoComplete="username" required defaultValue={prefill} key={prefill || "email"} className="input mt-1.5 h-12" />
       </div>
       <div>
-        <label htmlFor="password" className="text-sm font-semibold">Password</label>
-        <div className="relative mt-1.5">
-          <input id="password" name="password" type={show ? "text" : "password"} autoComplete="current-password" placeholder="Enter your password" required autoFocus={Boolean(state?.email)} className="input h-11 pr-10" />
-          <button
-            type="button"
-            onClick={() => setShow((v) => !v)}
-            aria-label={show ? "Hide password" : "Show password"}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-muted hover:text-ink"
-          >
-            {show ? <EyeOff size={17} /> : <Eye size={17} />}
-          </button>
+        <div className="flex items-center justify-between">
+          <label htmlFor="login-password" className="text-sm font-semibold">Password</label>
+          <Link href="/forgot-password" className="text-xs font-semibold text-primary hover:underline">Forgot password?</Link>
         </div>
+        <input id="login-password" name="password" type="password" autoComplete="current-password" required className="input mt-1.5 h-12" />
       </div>
       {state?.error && <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2.5 text-sm text-rose-700 ring-1 ring-rose-600/15">{state.error}</p>}
-      <button type="submit" disabled={pending} className="btn h-11 w-full rounded-xl text-[0.95rem]">
+      <button type="submit" disabled={pending} className="btn btn-lg w-full">
         {pending ? "Signing in…" : <>Sign in <ArrowRight size={17} /></>}
       </button>
     </form>

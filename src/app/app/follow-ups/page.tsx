@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth/guard";
-import { prisma } from "@/lib/db";
 import { formatPhone } from "@/lib/phone";
 import { MANAGERS, TEAM } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
@@ -15,16 +14,17 @@ export const metadata: Metadata = { title: "Follow-ups" };
 
 export default async function FollowUpsPage({ searchParams }: { searchParams: Promise<{ done?: string }> }) {
   const user = await requireUser();
-  const s = await getSettings();
+  const db = user.db;
+  const s = await getSettings(user.orgId);
   const showDone = (await searchParams).done === "1";
   const [tasks, team] = await Promise.all([
-    prisma.task.findMany({
+    db.task.findMany({
       where: showDone ? { status: "DONE" } : { status: { not: "DONE" } },
       orderBy: showDone ? { doneAt: "desc" } : { dueAt: "asc" },
       take: 100,
       include: { contact: { select: { id: true, name: true, phone: true } }, assignee: { select: { name: true } } },
     }),
-    prisma.user.findMany({ where: { active: true, role: { in: [...TEAM] } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    db.user.findMany({ where: { active: true, role: { in: [...TEAM] } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
   ]);
   const canEdit = TEAM.includes(user.role);
   const tone = { red: "red", amber: "amber", green: "green" } as const;
@@ -42,13 +42,13 @@ export default async function FollowUpsPage({ searchParams }: { searchParams: Pr
               <Card key={t.id}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="text-[0.7rem] font-extrabold uppercase tracking-wider text-primary">{t.type === "CALLBACK" ? "Callback" : "Follow-up"}</p>
+                    <p className="text-[0.7rem] font-bold uppercase tracking-wider text-primary">{t.type === "CALLBACK" ? "Callback" : "Follow-up"}</p>
                     <h2 className="mt-0.5 font-bold">{t.title}</h2>
                     {t.contact && <Link href={`/app/contacts/${t.contact.id}`} className="text-sm text-muted hover:underline">{t.contact.name || formatPhone(t.contact.phone)}</Link>}
                   </div>
                   {t.status === "DONE" ? <Badge tone="green">done</Badge> : <Badge tone={tone[due.tone]} dot>{due.text}</Badge>}
                 </div>
-                {t.details && <p className="soft mt-3 whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm text-ink-2">{t.details}</p>}
+                {t.details && <p className="soft mt-3 whitespace-pre-wrap rounded-xl px-4 py-3 text-sm text-ink-2">{t.details}</p>}
                 <p className="mt-2 text-xs text-muted">Due {formatDateTime(t.dueAt, s.timezone)}{t.callId ? <> · <Link href={`/app/calls/${t.callId}`} className="underline">open call</Link></> : null}{t.assignee ? ` · ${t.assignee.name}` : ""}</p>
                 {canEdit && t.status !== "DONE" && (
                   <ActionForm action={updateTask} submit="Save" className="mt-3">

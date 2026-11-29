@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CheckCircle2, CircleAlert, Clock, Gauge, Megaphone, Users } from "lucide-react";
 import { requireUser } from "@/lib/auth/guard";
-import { prisma } from "@/lib/db";
 import { dialerStatus, dueContacts } from "@/lib/dialer";
+import { loadOrg } from "@/lib/org";
 import { formatPhone } from "@/lib/phone";
 import { MANAGERS } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
@@ -18,13 +18,15 @@ import { LiveDialer } from "./LiveDialer";
 export const metadata: Metadata = { title: "Campaigns" };
 
 export default async function CampaignsPage() {
-  await requireUser(MANAGERS);
-  const s = await getSettings();
+  const user = await requireUser(MANAGERS);
+  const org = (await loadOrg(user.orgId))!;
+  const db = user.db;
+  const s = await getSettings(user.orgId);
   const [st, due, withConsent, live] = await Promise.all([
-    dialerStatus(),
-    dueContacts(15),
-    prisma.contact.count({ where: { consentAt: { not: null }, status: { notIn: ["DNC", "LOST", "WON"] } } }),
-    prisma.call.findMany({ where: { endedAt: null, isTest: false }, orderBy: { startedAt: "desc" }, take: 10, include: { contact: { select: { name: true, phone: true } } } }),
+    dialerStatus(org),
+    dueContacts(org, 15),
+    db.contact.count({ where: { consentAt: { not: null }, status: { notIn: ["DNC", "LOST", "WON"] } } }),
+    db.call.findMany({ where: { endedAt: null, isTest: false }, orderBy: { startedAt: "desc" }, take: 10, include: { contact: { select: { name: true, phone: true } } } }),
   ]);
   return (
     <>
@@ -65,10 +67,10 @@ export default async function CampaignsPage() {
         <Card flush>
           <div className="p-5 pb-0 sm:p-6 sm:pb-0"><CardHeader title="Next in line" sub="Callbacks first, then oldest" icon={Users} /></div>
           {due.length ? (
-            <ul className="divide-y divide-blue-100/70">
+            <ul className="divide-y divide-line">
               {due.map((c) => (
                 <li key={c.id}>
-                  <Link href={`/app/contacts/${c.id}`} className="flex items-center justify-between gap-3 px-5 py-2.5 text-sm hover:bg-white/60 sm:px-6">
+                  <Link href={`/app/contacts/${c.id}`} className="flex items-center justify-between gap-3 px-5 py-2.5 text-sm hover:bg-card-2/60 sm:px-6">
                     <span className="min-w-0 truncate font-semibold">{c.name || formatPhone(c.phone)}</span>
                     <span className="shrink-0 text-xs text-muted">{c.nextCallAt ? `callback ${formatDateTime(c.nextCallAt, s.timezone)}` : c.attempts ? `attempt ${c.attempts + 1}` : "first call"}</span>
                   </Link>
@@ -84,7 +86,7 @@ export default async function CampaignsPage() {
           <CardHeader title="Live now" icon={Gauge} />
           <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
             {live.map((c) => (
-              <li key={c.id}><Link href={`/app/calls/${c.id}`} className="soft flex items-center justify-between rounded-2xl px-4 py-2.5 text-sm"><span className="truncate font-semibold">{c.contact?.name || formatPhone(c.contact?.phone ?? c.toNumber ?? "")}</span><Badge tone="amber" dot>{c.status}</Badge></Link></li>
+              <li key={c.id}><Link href={`/app/calls/${c.id}`} className="soft flex items-center justify-between rounded-xl px-4 py-2.5 text-sm"><span className="truncate font-semibold">{c.contact?.name || formatPhone(c.contact?.phone ?? c.toNumber ?? "")}</span><Badge tone="amber" dot>{c.status}</Badge></Link></li>
             ))}
           </ul>
         </Card>

@@ -2,7 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/util";
 
 export function Card({ className, flush = false, children }: { className?: string; flush?: boolean; children: React.ReactNode }) {
-  return <div className={cn("glass rounded-3xl", !flush && "p-5 sm:p-6", className)}>{children}</div>;
+  return <div className={cn("glass rounded-xl", !flush && "p-4 sm:p-5", className)}>{children}</div>;
 }
 
 export function CardHeader({ title, sub, icon: Icon, children }: { title: string; sub?: string; icon?: LucideIcon; children?: React.ReactNode }) {
@@ -10,12 +10,12 @@ export function CardHeader({ title, sub, icon: Icon, children }: { title: string
     <div className="mb-4 flex items-start justify-between gap-3">
       <div className="flex min-w-0 items-center gap-3">
         {Icon && (
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 text-white shadow-[0_8px_18px_-8px_rgb(37_99_235/0.7)]">
-            <Icon size={18} strokeWidth={2.2} />
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-subtle text-primary ring-1 ring-line">
+            <Icon size={17} strokeWidth={2} />
           </span>
         )}
         <div className="min-w-0">
-          <h2 className="text-[1.05rem] font-bold text-ink">{title}</h2>
+          <h2 className="text-base font-semibold text-ink">{title}</h2>
           {sub && <p className="text-xs text-muted">{sub}</p>}
         </div>
       </div>
@@ -28,8 +28,8 @@ export function PageTitle({ title, sub, eyebrow, children }: { title: string; su
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4 sm:mb-7">
       <div className="min-w-0">
-        {eyebrow && <p className="eyebrow mb-2 text-primary">{eyebrow}</p>}
-        <h1 className="text-[1.6rem] font-extrabold leading-tight tracking-[-0.025em] text-ink sm:text-[1.9rem]">{title}</h1>
+        {eyebrow && <p className="eyebrow mb-1.5 text-muted">{eyebrow}</p>}
+        <h1 className="text-[1.6rem] font-semibold leading-tight tracking-[-0.025em] text-ink sm:text-[1.85rem]">{title}</h1>
         {sub && <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-muted">{sub}</p>}
       </div>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
@@ -37,16 +37,26 @@ export function PageTitle({ title, sub, eyebrow, children }: { title: string; su
   );
 }
 
+/** Badge colours. Call states follow the MultiVoice design list (connected, ringing, in progress, completed,
+ * failed, missed, transferred; inbound emerald, outbound blue). */
+/** Badge colours from the status tokens (call states: connected, ringing, in progress, completed, failed,
+ * missed, transferred; inbound sky, outbound lime). Translucent fills work on the dark portal canvas. */
 const TONES = {
-  green: "bg-emerald-50/90 text-emerald-700 ring-emerald-600/15",
-  amber: "bg-amber-50/90 text-amber-700 ring-amber-600/20",
-  red: "bg-rose-50/90 text-rose-700 ring-rose-600/15",
-  blue: "bg-blue-50/90 text-blue-700 ring-blue-600/15",
-  sky: "bg-sky-50/90 text-sky-700 ring-sky-600/15",
-  violet: "bg-violet-50/90 text-violet-700 ring-violet-600/15",
-  grey: "bg-slate-100/90 text-slate-600 ring-slate-500/15",
+  green: "bg-connected/12 text-connected ring-connected/25",
+  emerald: "bg-primary/12 text-primary ring-primary/25",
+  amber: "bg-warning/12 text-warning ring-warning/25",
+  red: "bg-failed/12 text-failed ring-failed/25",
+  orange: "bg-missed/12 text-missed ring-missed/25",
+  indigo: "bg-transferred/12 text-transferred ring-transferred/25",
+  blue: "bg-inbound/12 text-inbound ring-inbound/25",
+  sky: "bg-subtle text-ink-2 ring-line",
+  violet: "bg-violet-700/12 text-violet-700 ring-violet-700/25",
+  grey: "bg-subtle text-muted ring-line",
 } as const;
-const DOTS = { green: "bg-emerald-500", amber: "bg-amber-500", red: "bg-rose-500", blue: "bg-blue-500", sky: "bg-sky-500", violet: "bg-violet-500", grey: "bg-slate-400" } as const;
+const DOTS = {
+  green: "bg-connected", emerald: "bg-primary", amber: "bg-warning", red: "bg-failed", orange: "bg-missed", indigo: "bg-transferred",
+  blue: "bg-inbound", sky: "bg-muted", violet: "bg-violet-700", grey: "bg-muted",
+} as const;
 export type Tone = keyof typeof TONES;
 
 export function Badge({ tone = "grey", dot = false, children }: { tone?: Tone; dot?: boolean; children: React.ReactNode }) {
@@ -61,13 +71,13 @@ export function Badge({ tone = "grey", dot = false, children }: { tone?: Tone; d
 export const OUTCOME: Record<string, { label: string; tone: Tone }> = {
   APPOINTMENT_BOOKED: { label: "Appointment", tone: "green" },
   CALLBACK: { label: "Callback", tone: "violet" },
-  INTERESTED: { label: "Interested", tone: "blue" },
+  INTERESTED: { label: "Interested", tone: "emerald" },
   NOT_INTERESTED: { label: "Not interested", tone: "grey" },
   FOLLOW_UP: { label: "Follow-up", tone: "amber" },
-  TRANSFERRED: { label: "Transferred", tone: "sky" },
+  TRANSFERRED: { label: "Transferred", tone: "indigo" },
   DNC: { label: "Do not call", tone: "red" },
-  COMPLETED: { label: "Completed", tone: "blue" },
-  NO_ANSWER: { label: "No answer", tone: "grey" },
+  COMPLETED: { label: "Completed", tone: "grey" },
+  NO_ANSWER: { label: "Missed", tone: "orange" },
   BUSY: { label: "Busy", tone: "amber" },
   VOICEMAIL: { label: "Voicemail", tone: "grey" },
   FAILED: { label: "Failed", tone: "red" },
@@ -75,7 +85,7 @@ export const OUTCOME: Record<string, { label: string; tone: Tone }> = {
 
 export const CONTACT_STATUS: Record<string, { label: string; tone: Tone }> = {
   NEW: { label: "New", tone: "sky" },
-  CONTACTED: { label: "Contacted", tone: "blue" },
+  CONTACTED: { label: "Contacted", tone: "emerald" },
   INTERESTED: { label: "Interested", tone: "violet" },
   APPOINTMENT: { label: "Appointment", tone: "green" },
   WON: { label: "Won", tone: "green" },
@@ -84,9 +94,20 @@ export const CONTACT_STATUS: Record<string, { label: string; tone: Tone }> = {
 };
 
 export const DIRECTION: Record<string, string> = { INBOUND: "Inbound", OUTBOUND: "Outbound", WEB: "Browser test" };
+/** Inbound emerald, outbound blue (design list). */
+/** Inbound sky, outbound lime (design system). */
+export const DIRECTION_TONE: Record<string, Tone> = { INBOUND: "blue", OUTBOUND: "emerald", WEB: "grey" };
+
+/** A live call's state: ringing (amber), in progress (emerald), connected (green). */
+export function LiveStatusBadge({ status }: { status?: string | null }) {
+  if (status === "ringing" || status === "queued") return <Badge tone="amber" dot>{status === "queued" ? "Queued" : "Ringing"}</Badge>;
+  if (status === "in-progress") return <Badge tone="emerald" dot>In progress</Badge>;
+  if (status === "forwarding") return <Badge tone="indigo" dot>Transferring</Badge>;
+  return <Badge tone="green" dot>Connected</Badge>;
+}
 
 export function OutcomeBadge({ outcome, status }: { outcome?: string | null; status?: string }) {
-  if (!outcome) return <Badge tone="amber" dot>{status === "ringing" ? "Ringing" : status === "queued" ? "Queued" : "Live"}</Badge>;
+  if (!outcome) return <LiveStatusBadge status={status} />;
   const o = OUTCOME[outcome] ?? { label: outcome, tone: "grey" as Tone };
   return <Badge tone={o.tone} dot>{o.label}</Badge>;
 }
@@ -101,13 +122,13 @@ export function Stat({ label, value, hint, icon: Icon }: { label: string; value:
     <Card className="card-hover p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[0.85rem] font-semibold text-muted">{label}</p>
-          <p className="digits mt-2 text-[2rem] leading-none sm:text-[2.5rem]">{value}</p>
+          <p className="text-[0.8rem] font-medium text-muted">{label}</p>
+          <p className="digits mt-2 text-[1.75rem] leading-none sm:text-[2.1rem]">{value}</p>
           {hint && <p className="mt-2 text-[0.8rem] text-muted">{hint}</p>}
         </div>
         {Icon && (
-          <span className="hidden h-11 w-11 shrink-0 place-items-center rounded-2xl bg-primary-soft text-primary ring-1 ring-blue-200/60 sm:grid">
-            <Icon size={20} strokeWidth={2.1} />
+          <span className="hidden h-9 w-9 shrink-0 place-items-center rounded-lg bg-subtle text-muted ring-1 ring-line sm:grid">
+            <Icon size={17} strokeWidth={2} />
           </span>
         )}
       </div>
@@ -116,13 +137,13 @@ export function Stat({ label, value, hint, icon: Icon }: { label: string; value:
 }
 
 export function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="soft rounded-2xl px-4 py-10 text-center text-sm font-medium text-muted">{children}</p>;
+  return <p className="soft rounded-xl px-4 py-10 text-center text-sm font-medium text-muted">{children}</p>;
 }
 
 export function Avatar({ name }: { name?: string | null }) {
   const words = (name ?? "").trim().split(/\s+/).filter((p) => /^\p{L}/u.test(p));
   const initials = words.map((p) => p[0]).join("").slice(0, 2).toUpperCase() || (name?.replace(/\D/g, "").slice(-2) ?? "") || "?";
-  return <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-sky-100 to-blue-100 text-[0.75rem] font-extrabold text-blue-800 ring-1 ring-blue-200/70">{initials}</span>;
+  return <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-subtle text-[0.75rem] font-bold text-ink-2 ring-1 ring-line">{initials}</span>;
 }
 
 /** Previous / next links for long lists. */

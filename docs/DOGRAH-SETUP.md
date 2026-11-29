@@ -29,7 +29,7 @@ Dograh → **Telephony configurations** → add **Twilio** with your Account SID
 Twilio number (E.164, e.g. +14155550123). Outbound needs nothing else.
 
 Do **not** leave Dograh in charge of the Twilio Voice URL if you want inbound failover: after you save an
-inbound workflow in Dograh, run `npm run vapi:setup` again so the number points at the MultiVoice router.
+inbound workflow in Dograh, press **Connect / update Vapi** in Settings again so the number points at the MultiVoice router.
 
 ## 3. Agent
 
@@ -48,9 +48,7 @@ inbound workflow in Dograh, run `npm run vapi:setup` again so the number points 
 
 Portal Settings → tick **Route inbound calls through this app**, add `TWILIO_AUTH_TOKEN` to Vercel, then run:
 
-```bash
-npm run vapi:setup
-```
+press **Connect / update Vapi** in Settings → Integrations.
 
 It imports the number into Vapi, saves Vapi's inbound URL, and sets the Twilio Voice URL to
 `https://YOUR-APP/api/twilio/voice`. The router only answers requests signed by Twilio.

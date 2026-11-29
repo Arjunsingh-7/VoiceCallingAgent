@@ -1,0 +1,39 @@
+import "server-only";
+import { encrypt, randomToken } from "./crypto";
+import { prisma } from "./db";
+import { hashPassword } from "./auth/password";
+import { INDUSTRIES, industryOf, type IndustryId } from "./industries";
+import { TRIAL_DAYS } from "./billing/plans";
+import { newPublicKey } from "./org";
+
+/**
+ * A new account = a new organization with its own empty CRM, settings, webhook secret and a first agent.
+ * What the agent does (industry template + starter FAQ) is chosen in the welcome step after sign-in. The person who signs up becomes its owner (SUPER_ADMIN).
+ */
+export async function createOrganization(input: { company: string; industry?: string; name: string; email: string; password: string; timezone?: string; country?: string }) {
+  // The industry is chosen inside the app after sign-up (welcome step); a solution page can pre-select it.
+  const ind = industryOf(input.industry ?? "general");
+  const passwordHash = await hashPassword(input.password);
+  const { org, user } = await prisma.$transaction(async (tx) => {
+    const org = await tx.organization.create({
+      // Every new workspace starts a free trial with all features; after it, a paid plan is needed.
+      data: { name: input.company, industry: ind.id, publicKey: newPublicKey(), setupDone: false, plan: "trial", subscriptionStatus: "trialing", trialEndsAt: new Date(Date.now() + TRIAL_DAYS * 86_400_000) },
+    });
+    await tx.settings.create({
+      data: {
+        organizationId: org.id,
+        businessName: input.company,
+        webhookSecretEnc: encrypt(randomToken(32)),
+        ...(input.timezone ? { timezone: input.timezone } : {}),
+        ...(input.country ? { defaultCountry: input.country } : {}),
+      },
+    });
+    // The first agent, from the chosen industry template. More agents can be added on the Agents page.
+    await tx.agent.create({ data: { organizationId: org.id, name: "Main agent", industry: ind.id, agentName: ind.agentName, isDefault: true } });
+    const user = await tx.user.create({ data: { organizationId: org.id, email: input.email, name: input.name, role: "SUPER_ADMIN", passwordHash } });
+    return { org, user };
+  });
+  return { org, user };
+}
+
+export const INDUSTRY_OPTIONS = (Object.keys(INDUSTRIES) as IndustryId[]).map((id) => ({ id, name: INDUSTRIES[id].name }));

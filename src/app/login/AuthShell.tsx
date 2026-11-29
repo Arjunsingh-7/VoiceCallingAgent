@@ -1,76 +1,71 @@
 import Link from "next/link";
-import { Building2, CheckCircle2, Globe2, PhoneCall, ShieldCheck } from "lucide-react";
+import { BrainCircuit, FileSpreadsheet, Lock, PhoneIncoming, PhoneOutgoing, ShieldCheck } from "lucide-react";
 import { Logo } from "@/components/Logo";
-import { INDUSTRIES, INDUSTRY_META } from "@/lib/industries";
+import { TRIAL_DAYS } from "@/lib/billing/plans";
+import s from "./auth.module.css";
 
-const HIGHLIGHTS = [
-  { icon: PhoneCall, text: "24/7 AI Inbound & Outbound Calling with instant fail-safe routing" },
-  { icon: Globe2, text: "Natural Hindi, Hinglish, English & global multilingual voice switching" },
-  { icon: Building2, text: "Built-in CRM Pipeline, Calendar History, Call Recordings & Follow-ups" },
+const OVERVIEW = [
+  { icon: PhoneIncoming, title: "Answers every call, 24/7", body: "An AI receptionist on your number answers from your own FAQ and books visits." },
+  { icon: PhoneOutgoing, title: "Calls your leads", body: "Outbound campaigns with consent, Do-Not-Call and calling hours built in." },
+  { icon: BrainCircuit, title: "Understands the conversation", body: "Captures every answer, checks it, and scores the lead hot, warm or cold." },
+  { icon: FileSpreadsheet, title: "Data where you work", body: "CRM, Excel export, Google Sheets, n8n and webhooks — recordings included." },
+  { icon: ShieldCheck, title: "Private by design", body: "Each workspace is isolated; API keys are encrypted and never shown again." },
 ];
 
-/** BOL7-inspired split-screen SaaS authentication shell for Sign In, Sign Up, and optional 2FA. */
-export function AuthShell({ children, wide = false }: { children: React.ReactNode; wide?: boolean }) {
-  if (wide) {
-    return (
-      <main className="flex min-h-svh items-center justify-center px-4 py-12">
-        <div className="w-full max-w-[560px]">
-          <div className="glass-strong rounded-[2rem] p-7 sm:p-10">
-            <Link href="/" aria-label="MultiVoice home"><Logo /></Link>
-            {children}
-          </div>
-        </div>
-      </main>
-    );
-  }
+const BARS = [0.0, 0.15, 0.3, 0.1, 0.45, 0.2, 0.6, 0.35, 0.05, 0.5, 0.25, 0.4, 0.15, 0.55, 0.3];
 
+/** Split-screen auth layout: project overview on the left (desktop), the form card on the right. */
+export function AuthShell({ children, title, intro }: { children: React.ReactNode; title?: string; intro?: string }) {
   return (
-    <main className="flex min-h-svh items-center justify-center px-4 py-8 sm:py-12">
-      <div className="grid w-full max-w-[980px] overflow-hidden rounded-[2rem] shadow-2xl ring-1 ring-blue-100/80 lg:grid-cols-[1.05fr_1fr]">
-        <aside className="relative hidden flex-col justify-between bg-gradient-to-br from-blue-700 via-blue-600 to-sky-500 p-10 text-white lg:flex">
-          <div aria-hidden className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-white/10 blur-3xl" />
-          <div>
-            <Link href="/" className="inline-flex items-center gap-2 rounded-2xl bg-white/15 px-3.5 py-2 text-sm font-extrabold tracking-tight text-white backdrop-blur">
-              <PhoneCall size={18} /> MultiVoice AI CRM
-            </Link>
-            <h2 className="mt-7 text-3xl font-extrabold leading-tight tracking-tight">
-              Human-like AI voice agents built for real business workflows.
-            </h2>
-            <p className="mt-3 text-sm leading-relaxed text-blue-100">
-              Launch inbound receptionists, outbound campaigns, and live lead pipelines in minutes across any industry.
-            </p>
-            <ul className="mt-7 space-y-3.5 text-sm">
-              {HIGHLIGHTS.map((h) => (
-                <li key={h.text} className="flex items-start gap-3">
-                  <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-white/20">
-                    <h.icon size={14} />
-                  </span>
-                  <span className="text-blue-50">{h.text}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="mt-8 border-t border-white/20 pt-5">
-            <p className="text-[0.7rem] font-extrabold uppercase tracking-[0.16em] text-blue-100">Ready-to-use industry presets</p>
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {INDUSTRIES.filter((k) => k !== "GENERAL").map((k) => (
-                <span key={k} className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-[0.72rem] font-bold text-white">
-                  <CheckCircle2 size={11} /> {INDUSTRY_META[k].shortLabel}
-                </span>
-              ))}
-            </div>
-          </div>
-        </aside>
-
-        <div className="glass-strong flex flex-col justify-center p-7 sm:p-10">
-          <Link href="/" aria-label="MultiVoice home"><Logo /></Link>
-          {children}
-          <p className="mt-6 flex items-center justify-center gap-1.5 text-center text-xs text-muted">
-            <ShieldCheck size={14} /> Fast, role-protected SaaS CRM workspace
-          </p>
+    <main className="grid min-h-svh grid-cols-1 bg-[#f4f7f5] lg:grid-cols-[1.05fr_1fr]">
+      <section className="panel-brand relative m-3 hidden overflow-hidden rounded-2xl p-10 lg:flex lg:flex-col lg:justify-between xl:p-12">
+        <span aria-hidden className={s.glow} style={{ width: 360, height: 360, top: -80, right: -60, background: "#10b981" }} />
+        <span aria-hidden className={s.glow} style={{ width: 300, height: 300, bottom: -90, left: -40, background: "#6ee7b7", animationDelay: "-6s" }} />
+        <div className="relative flex items-center justify-between">
+          <Link href="/" aria-label="MultiVoice home"><Logo light /></Link>
+          <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-white/85 ring-1 ring-white/15">{TRIAL_DAYS}-day free trial</span>
         </div>
-      </div>
+
+        <div className="relative max-w-lg">
+          <p className="text-xs font-bold uppercase tracking-[0.16em] text-accent">MultiVoice · AI voice agents</p>
+          <h2 className="mt-3 text-[2rem] font-bold leading-[1.15] tracking-[-0.03em] xl:text-[2.3rem]">
+            One platform for every inbound and outbound business call.
+          </h2>
+          <div className={`${s.wave} mt-6 text-accent`} aria-hidden>
+            {BARS.map((d, i) => <span key={i} style={{ animationDelay: `${-d * 2}s` }} />)}
+          </div>
+          <ul className="mt-7 space-y-4">
+            {OVERVIEW.map(({ icon: Icon, title: t, body }) => (
+              <li key={t} className="flex gap-3.5">
+                <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-white/10 ring-1 ring-white/15"><Icon size={18} className="text-accent" /></span>
+                <span>
+                  <span className="block text-[0.95rem] font-semibold text-white">{t}</span>
+                  <span className="block text-sm leading-relaxed text-white/70">{body}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-7 flex flex-wrap gap-2 text-xs font-semibold text-white/80">
+            {["9 industries + custom", "OpenAI · Claude · Gemini · Groq", "Twilio · Vonage · Telnyx · SIP", "English & Hindi"].map((t) => (
+              <span key={t} className="rounded-full bg-white/[0.07] px-3 py-1.5 ring-1 ring-white/10">{t}</span>
+            ))}
+          </div>
+        </div>
+
+        <p className="relative flex items-center gap-2 text-xs text-white/55"><Lock size={13} /> Encrypted keys · per-workspace data isolation · audit trail</p>
+      </section>
+
+      <section className="flex min-w-0 items-start justify-center px-4 py-10 sm:px-8 lg:items-center">
+        <div className="w-full max-w-[480px]">
+          <div className="mb-6 lg:hidden">
+            <Link href="/" aria-label="MultiVoice home"><Logo /></Link>
+            <p className="mt-3 text-sm text-muted">AI voice agents that answer, call, qualify and book — for any business.</p>
+          </div>
+          {title && <h1 className="text-[1.75rem] font-bold leading-tight tracking-[-0.025em] text-ink">{title}</h1>}
+          {intro && <p className="mt-2 text-[0.95rem] text-muted">{intro}</p>}
+          {children}
+        </div>
+      </section>
     </main>
   );
 }

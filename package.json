@@ -2,7 +2,7 @@
   "name": "multivoice-calling-agent",
   "private": true,
   "version": "1.0.0",
-  "description": "MultiVoice Calling Agent: AI inbound and outbound calling (Vapi + Twilio) with a CRM portal on Supabase and Vercel.",
+  "description": "MultiVoice: multi-tenant AI voice agents (inbound + outbound) for real estate, travel, clinics, home & field services and agencies, with a CRM. Vapi/Dograh + Twilio + Supabase + Vercel.",
   "engines": {
     "node": ">=20.9"
   },
@@ -19,28 +19,33 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
-    "mfa:reset": "tsx prisma/mfa-reset.ts",
     "db:rls": "prisma db execute --file prisma/rls.sql --schema prisma/schema.prisma",
     "vercel-build": "prisma generate && prisma migrate deploy && prisma db execute --file prisma/rls.sql --schema prisma/schema.prisma && next build",
-    "vapi:setup": "node scripts/vapi-setup.mjs"
+    "test:db": "vitest run test/tenant-db.test.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
+    "@tanstack/react-table": "^9.3.1",
     "@vapi-ai/web": "2.5.2",
     "bcryptjs": "^3.0.3",
+    "exceljs": "^4.4.0",
     "jose": "^6.2.12",
+    "jszip": "^3.10.2",
     "lucide-react": "^1.55.0",
     "mammoth": "^1.13.0",
-    "next": "15.5.27",
+    "motion": "^14.14.0",
+    "next": "^15.5.29",
     "qrcode": "^1.5.4",
     "react": "19.1.0",
     "react-dom": "19.1.0",
+    "recharts": "^3.11.2",
     "server-only": "^0.0.1",
     "unpdf": "^1.8.1",
-    "zod": "^3.25.76"
+    "wavesurfer.js": "^8.1.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3",
@@ -50,7 +55,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "15.5.27",
+    "eslint-config-next": "^15.5.29",
     "prisma": "^6.19.3",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
@@ -58,6 +63,7 @@
     "vitest": "^5.0.3"
   },
   "overrides": {
-    "postcss": "^8.5.23"
+    "postcss": "^8.5.23",
+    "uuid": "^11.1.1"
   }
 }

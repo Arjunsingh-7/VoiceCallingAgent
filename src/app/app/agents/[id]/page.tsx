@@ -1,0 +1,203 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ArrowLeft, Bot, BookOpen, Globe2, Phone, Sparkles, Star } from "lucide-react";
+import { CARTESIA_MODELS, ELEVENLABS_MODELS, LANGUAGES, SARVAM_MODELS, SARVAM_SPEAKERS, VAPI_VOICES, VOICE_PRESETS, VOICE_PROVIDERS, buildSystemPrompt } from "@/lib/agent-config";
+import { LLM_PROVIDER_IDS } from "@/lib/ai/providers";
+import { agentSettings } from "@/lib/agents";
+import { knowledgeDigest } from "@/lib/knowledge/search";
+import { questionnairePrompt } from "@/lib/intel/prompt";
+import { questionnaireForAgent } from "@/lib/intel/questionnaire";
+import { requireUser } from "@/lib/auth/guard";
+import { INDUSTRIES, INDUSTRY_IDS, industryOf } from "@/lib/industries";
+import { llmKey, loadOrg, orgKeys } from "@/lib/org";
+import { providerSetup } from "@/lib/providers/state";
+import { PROVIDERS, PROVIDER_LABEL } from "@/lib/providers/failover";
+import { ADMINS, MANAGERS } from "@/lib/roles";
+import { getSettings } from "@/lib/settings";
+import { formatDateTime } from "@/lib/util";
+import { ActionForm } from "../../_components/ActionForm";
+import { Badge, Card, CardHeader, OutcomeBadge, PageTitle } from "../../_components/ui";
+import { ConnectVapi } from "../../settings/ConnectVapi";
+import { VoiceFields } from "../../settings/VoiceFields";
+import { IndustryFields } from "./IndustryFields";
+import { LlmFields } from "./LlmFields";
+import { deleteAgent, saveAgentConfig, setAgentActive, setAgentDemo, setDefaultAgent } from "../actions";
+
+export const metadata: Metadata = { title: "Agent" };
+
+const Field = ({ label, hint, children, wide = false }: { label: string; hint?: string; children: React.ReactNode; wide?: boolean }) => (
+  <label className={wide ? "block sm:col-span-2" : "block"}>
+    <span className="text-sm font-semibold">{label}</span>
+    <span className="mt-1.5 block">{children}</span>
+    {hint && <span className="mt-1 block text-xs text-muted">{hint}</span>}
+  </label>
+);
+
+export default async function AgentPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ created?: string }> }) {
+  const user = await requireUser();
+  const { id: raw } = await params;
+  const { created } = await searchParams;
+  const id = Number(raw);
+  if (!Number.isSafeInteger(id) || id <= 0) notFound();
+  const agent = await user.db.agent.findUnique({ where: { id } });
+  if (!agent) notFound();
+  const org = (await loadOrg(user.orgId))!;
+  const s = await getSettings(user.orgId);
+  const keys = orgKeys(org, s);
+  const canManage = MANAGERS.includes(user.role);
+  const isAdmin = ADMINS.includes(user.role);
+  const ind = industryOf(agent.industry);
+  const questionnaire = await questionnaireForAgent(user.db, agent.id);
+  const prompt = buildSystemPrompt(
+    agentSettings(agent, s), agent.industry, await knowledgeDigest({ id: org.id, db: org.db }, agent.id),
+    questionnaire?.fields.length ? questionnairePrompt(questionnaire) : null,
+  );
+  const [setup, docs, calls] = await Promise.all([
+    providerSetup(org, agent),
+    user.db.knowledgeDocument.findMany({ where: { agentId: id }, select: { id: true, title: true, status: true, _count: { select: { chunks: true } } }, orderBy: { id: "desc" }, take: 8 }),
+    user.db.call.findMany({ where: { agentId: id }, orderBy: { startedAt: "desc" }, take: 6, select: { id: true, direction: true, startedAt: true, outcome: true, status: true, contact: { select: { name: true, phone: true } } } }),
+  ]);
+
+  return (
+    <>
+      <Link href="/app/agents" className="mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-primary"><ArrowLeft size={15} /> All agents</Link>
+      <PageTitle eyebrow={ind.name} title={agent.name} sub={`Introduces itself as ${agent.agentName}. ${ind.tagline}`}>
+        {agent.isDefault ? <Badge tone="blue"><Star size={11} /> default agent</Badge> : null}
+        {!agent.active ? <Badge tone="grey">paused</Badge> : agent.vapiAssistantId ? <Badge tone="green" dot>connected</Badge> : <Badge tone="amber" dot>not connected</Badge>}
+        {agent.isDemo && <Badge tone="violet">website demo</Badge>}
+      </PageTitle>
+      {created && <p role="status" className="mb-5 rounded-xl bg-emerald-50/80 px-4 py-3 text-sm text-emerald-900 ring-1 ring-emerald-600/15">Agent created from the {ind.name} template. Check the voice and numbers below, then press <b>Connect / update Vapi</b>.</p>}
+
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="space-y-5">
+          <Card>
+            <CardHeader title="Agent & voice" sub="Industry script, language and a clear, steady voice" icon={Bot} />
+            {canManage ? (
+              <ActionForm action={saveAgentConfig} submit="Save agent">
+                <input type="hidden" name="id" value={agent.id} />
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Label" hint="For your team, e.g. Real estate desk"><input name="name" defaultValue={agent.name} required maxLength={80} className="input" /></Field>
+                  <Field label="Agent name" hint="The name it introduces itself with"><input name="agentName" defaultValue={agent.agentName} required maxLength={60} className="input" /></Field>
+                  <IndustryFields
+                    industries={INDUSTRY_IDS.map((i) => ({ id: i, name: INDUSTRIES[i].name }))}
+                    industry={agent.industry}
+                    customRole={agent.customRole ?? ""}
+                    customGoals={agent.customGoals ?? ""}
+                    customBooking={agent.customBooking ?? ""}
+                  />
+                  <Field label="Caller language" hint="Hindi is written in Devanagari for correct pronunciation">
+                    <select name="language" defaultValue={agent.language} className="input">
+                      {LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+                    </select>
+                  </Field>
+                </div>
+                <div className="mt-4">
+                  <VoiceFields
+                    providers={[...VOICE_PROVIDERS]}
+                    vapiVoices={VAPI_VOICES}
+                    azureVoices={VOICE_PRESETS.map((v) => ({ id: v.id, label: v.label }))}
+                    elevenModels={[...ELEVENLABS_MODELS]}
+                    cartesiaModels={[...CARTESIA_MODELS]}
+                    sarvamSpeakers={SARVAM_SPEAKERS}
+                    sarvamModels={SARVAM_MODELS}
+                    sarvamReady={Boolean(keys.sarvamKey)}
+                    initial={{ provider: agent.voiceProvider, voiceId: agent.voiceId, voiceModel: agent.voiceModel, speed: agent.voiceSpeed, backgroundSound: agent.backgroundSound }}
+                  />
+                </div>
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <LlmFields provider={agent.llmProvider} model={agent.llmModel} keyed={LLM_PROVIDER_IDS.filter((p) => llmKey(keys, p))} />
+                  <Field label="Hand-over number (optional)" hint="Live transfer to a person, +E.164"><input name="transferNumber" defaultValue={agent.transferNumber ?? ""} placeholder="+919876543210" className="input" /></Field>
+                  <Field label="Extra instructions" hint="Offers, tone, things to always or never say (max 4,000 characters)" wide>
+                    <textarea name="agentInstructions" rows={4} maxLength={4000} defaultValue={agent.agentInstructions ?? ""} placeholder="e.g. Always mention our free site-visit pickup. Never discuss competitors." className="input" />
+                  </Field>
+                </div>
+                <p className="eyebrow mb-3 mt-6 text-primary">Phone numbers for this agent</p>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Twilio numbers" hint="+E.164, comma separated. Connect imports them into Vapi; calls to them reach this agent." wide>
+                    <input name="twilioPhoneNumbers" defaultValue={agent.twilioPhoneNumbers ?? ""} placeholder="+14155550123" className="input" />
+                  </Field>
+                  <Field label="Vapi phone number ids" hint="Filled by Connect; or paste ids of numbers bought in Vapi"><input name="vapiPhoneNumbers" defaultValue={agent.vapiPhoneNumbers ?? ""} className="input font-mono text-[0.8rem]" /></Field>
+                  <Field label="Vapi assistant id" hint="Filled by Connect; or paste your own"><input name="vapiAssistantId" defaultValue={agent.vapiAssistantId ?? ""} className="input font-mono text-[0.8rem]" /></Field>
+                  <Field label="Dograh agent UUID" hint="Backup provider (optional)"><input name="dograhAgentUuid" defaultValue={agent.dograhAgentUuid ?? ""} className="input font-mono text-[0.8rem]" /></Field>
+                </div>
+              </ActionForm>
+            ) : (
+              <p className="text-sm text-muted">Only managers can edit agents.</p>
+            )}
+            <details className="mt-5">
+              <summary className="cursor-pointer text-sm font-bold text-primary"><Sparkles size={14} className="mr-1 inline" /> Preview this agent&apos;s instructions</summary>
+              <pre className="soft mt-3 max-h-80 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded-xl p-4 text-[0.75rem] leading-relaxed text-ink-2">{prompt}</pre>
+            </details>
+          </Card>
+
+          <Card>
+            <CardHeader title="Recent calls" sub="Calls this agent took or placed" icon={Phone} />
+            {calls.length ? (
+              <ul className="divide-y divide-line text-sm">
+                {calls.map((c) => (
+                  <li key={c.id}>
+                    <Link href={`/app/calls/${c.id}`} className="flex items-center justify-between gap-3 py-2.5 hover:text-primary">
+                      <span className="min-w-0 truncate">{c.contact?.name || c.contact?.phone || (c.direction === "WEB" ? "Browser test" : "Unknown")} <span className="text-xs text-muted">· {formatDateTime(c.startedAt, s.timezone)}</span></span>
+                      <OutcomeBadge outcome={c.outcome} status={c.status} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-sm text-muted">No calls yet.</p>}
+          </Card>
+        </div>
+
+        <div className="space-y-5">
+          <Card>
+            <CardHeader title="Go live" sub="Creates or updates this agent's assistant and numbers in your Vapi" icon={Globe2} />
+            {isAdmin ? <ConnectVapi disabled={!keys.vapiApiKey} agentId={agent.id} /> : <p className="text-sm text-muted">An admin connects agents to Vapi.</p>}
+            <ul className="mt-4 space-y-2 text-sm">
+              {PROVIDERS.map((p) => (
+                <li key={p} className="flex items-center justify-between gap-2">
+                  <span className="font-semibold">{PROVIDER_LABEL[p]}</span>
+                  {setup[p].configured ? <Badge tone="green" dot>ready</Badge> : <span className="min-w-0 text-right text-xs text-muted">Needs {setup[p].missing.join(", ")}</span>}
+                </li>
+              ))}
+            </ul>
+            <Link href={`/app/test-call?agent=${agent.id}`} className="btn btn-ghost btn-sm mt-4">Test this agent in the browser</Link>
+          </Card>
+
+          <Card>
+            <CardHeader title="Knowledge" sub="Shared documents + this agent's own" icon={BookOpen} />
+            {docs.length ? (
+              <ul className="space-y-1.5 text-sm">
+                {docs.map((d) => <li key={d.id} className="flex justify-between gap-2"><span className="truncate">{d.title}</span><span className="shrink-0 text-xs text-muted">{d._count.chunks} passages{d.status !== "ACTIVE" ? " · archived" : ""}</span></li>)}
+              </ul>
+            ) : <p className="text-sm text-muted">No documents only for this agent. It uses the shared ones.</p>}
+            <Link href={`/app/knowledge?agent=${agent.id}`} className="btn btn-ghost btn-sm mt-4">Add or test knowledge</Link>
+          </Card>
+
+          {canManage && (
+            <Card>
+              <CardHeader title="Manage" />
+              <div className="flex flex-wrap gap-2">
+                {!agent.isDefault && agent.active && (
+                  <form action={setDefaultAgent}><input type="hidden" name="id" value={agent.id} /><button className="btn btn-ghost btn-sm"><Star size={14} /> Make default</button></form>
+                )}
+                {!agent.isDefault && (
+                  <form action={setAgentActive}><input type="hidden" name="id" value={agent.id} /><input type="hidden" name="on" value={agent.active ? "0" : "1"} /><button className="btn btn-ghost btn-sm">{agent.active ? "Pause agent" : "Resume agent"}</button></form>
+                )}
+                {isAdmin && org.usePlatformKeys && agent.active && (
+                  <form action={setAgentDemo}><input type="hidden" name="id" value={agent.id} /><input type="hidden" name="on" value={agent.isDemo ? "0" : "1"} /><button className="btn btn-ghost btn-sm">{agent.isDemo ? "Remove from website demo" : "Use in website demo"}</button></form>
+                )}
+                {isAdmin && !agent.isDefault && (
+                  <form action={deleteAgent}><input type="hidden" name="id" value={agent.id} /><button className="btn btn-danger btn-sm">Delete agent</button></form>
+                )}
+              </div>
+              <p className="mt-3 text-xs text-muted">
+                {agent.isDefault ? "The default agent takes calls no other agent claims and calls contacts without an agent. Make another agent the default to pause this one." : "Deleting keeps its calls, contacts and documents (they move to the default agent / shared)."}
+                {org.usePlatformKeys && " Website demo: this agent answers visitors on /demo for its industry (3-minute calls on your Vapi credit)."}
+              </p>
+            </Card>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}

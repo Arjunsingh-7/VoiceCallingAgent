@@ -1,32 +1,24 @@
 "use server";
 
-import { createHash } from "node:crypto";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import QRCode from "qrcode";
-import type { Role } from "@prisma/client";
-import { getSession } from "@/lib/auth/guard";
+import { z } from "zod";
+import { audit } from "@/lib/audit";
 import { getDummyHash, hashPassword, passwordProblem, verifyPassword } from "@/lib/auth/password";
-import {
-  MFA_COOKIE, SESSION_COOKIE, mfaCookieOptions, sessionCookieOptions, signMfaTicket, signSession, verifyMfaTicket,
-} from "@/lib/auth/session";
-import {
-  decryptSecret, encryptSecret, hashRecovery, newRecoveryCodes, newSecret, otpauthUrl, verifyCode,
-} from "@/lib/auth/totp";
+import { issueSession, safeNext } from "@/lib/auth/issue";
+import { SESSION_COOKIE, clearedSessionCookie } from "@/lib/auth/session";
+import { randomToken, sha256 } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
-import { AGENT_LANGUAGES, INDUSTRIES, type AgentLanguageKey, type IndustryKey } from "@/lib/industries";
+import { emailConfigured, sendEmail } from "@/lib/email";
+import { INDUSTRY_IDS } from "@/lib/industries";
 import { hit } from "@/lib/rate-limit";
+import { createOrganization } from "@/lib/signup";
+import { siteUrl } from "@/lib/site";
 
-export type LoginState = { error?: string; email?: string } | undefined;
-export type SignupState = { error?: string; name?: string; email?: string; industry?: string; agentLanguage?: string } | undefined;
-
-/** Only redirect back inside the portal (prevents open redirects, incl. "/\\evil.com"). */
-function safeNext(next: unknown) {
-  return typeof next === "string" && /^\/app(\/[^\s\\]*)?$/.test(next) && !next.includes("//") ? next : "/app";
-}
+export type FormState = { error?: string; ok?: string; email?: string; created?: boolean } | undefined;
 
 const WINDOW_MS = 15 * 60_000;
-const emailKey = (email: string) => createHash("sha256").update(email).digest("hex").slice(0, 40);
+const emailKey = (email: string) => sha256(email).slice(0, 40);
 /** Every failed attempt costs 0.4–0.8 s extra. */
 const failureDelay = () => new Promise((r) => setTimeout(r, 400 + Math.random() * 400));
 
@@ -48,19 +40,9 @@ async function tooManyFailures(email: string, ip: string) {
   return byEmail >= 5 || byIp >= 20;
 }
 
-async function startSession(user: { id: number; role: Role; name: string; sessionVersion: number }, mfa: boolean) {
-  const token = await signSession({ sub: String(user.id), role: user.role, name: user.name, v: user.sessionVersion, mfa });
-  (await cookies()).set(SESSION_COOKIE, token, sessionCookieOptions);
-}
+// ---------------------------------------------------------------- sign in / out
 
-async function completeSignIn(userId: number) {
-  await prisma.user.update({ where: { id: userId }, data: { lastLoginAt: new Date() } });
-  await prisma.auditLog.create({ data: { userId, action: "login", detail: { ip: await clientIp() } } });
-}
-
-// ---------------------------------------------------------------- step 1: password
-
-export async function login(_prev: LoginState, formData: FormData): Promise<LoginState> {
+export async function login(_prev: FormState, formData: FormData): Promise<FormState> {
   const email = String(formData.get("email") ?? "").trim().toLowerCase().slice(0, 160);
   const password = String(formData.get("password") ?? "");
   if (!email || !password) return { error: "Enter your email and password.", email };
@@ -72,200 +54,104 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
     return { error: "Too many attempts. Try again in 15 minutes.", email };
   }
 
-  const user = await prisma.user.findUnique({ where: { email } });
+  const user = await prisma.user.findUnique({ where: { email }, include: { organization: { select: { active: true } } } });
   // Always run bcrypt so timing doesn't reveal which emails exist.
   const valid = await verifyPassword(password, user?.passwordHash ?? (await getDummyHash()));
-  if (!user || !user.active || !valid) {
-    await prisma.auditLog.create({ data: { userId: user?.id, action: "login.failed", entity: "User", entityId: emailKey(email), detail: { ip } } });
+  if (!user || !user.active || !user.organization.active || !valid) {
+    await audit(user?.organizationId ?? null, user?.id ?? null, "login.failed", "User", emailKey(email), { ip });
     await failureDelay();
     return { error: "Incorrect email or password.", email };
   }
 
-  const next = safeNext(formData.get("next"));
-  const jar = await cookies();
-  jar.delete(SESSION_COOKIE);
-  const settings = await prisma.settings.findUnique({ where: { id: 1 }, select: { requireMfa: true } });
-  const mfaRequired = process.env.REQUIRE_MFA !== "false" && (settings?.requireMfa ?? true);
-  if (!mfaRequired) {
-    await startSession(user, true);
-    await completeSignIn(user.id);
-    redirect(next);
-  }
-  if (user.mfaEnabledAt) {
-    // Password is right — now the authenticator code (5-minute ticket, no session yet).
-    jar.set(MFA_COOKIE, await signMfaTicket(String(user.id), user.sessionVersion), mfaCookieOptions);
-    redirect(`/login/verify${next !== "/app" ? `?next=${encodeURIComponent(next)}` : ""}`);
-  }
-  // No authenticator yet: a limited session that can only open the setup page.
-  await startSession(user, false);
-  redirect("/setup-mfa");
-}
-
-export async function logout() {
-  const jar = await cookies();
-  jar.delete(SESSION_COOKIE);
-  jar.delete(MFA_COOKIE);
-  redirect("/login");
-}
-
-export async function signup(_prev: SignupState, formData: FormData): Promise<SignupState> {
-  const name = String(formData.get("name") ?? "").trim().slice(0, 80);
-  const email = String(formData.get("email") ?? "").trim().toLowerCase().slice(0, 160);
-  const password = String(formData.get("password") ?? "");
-  const rawIndustry = String(formData.get("industry") ?? "GENERAL");
-  const rawLang = String(formData.get("agentLanguage") ?? "AUTO");
-  const industry = (INDUSTRIES as readonly string[]).includes(rawIndustry) ? (rawIndustry as IndustryKey) : "GENERAL";
-  const agentLanguage = (AGENT_LANGUAGES as readonly string[]).includes(rawLang) ? (rawLang as AgentLanguageKey) : "AUTO";
-
-  if (!name || !email) return { error: "Enter your name and work email.", name, email, industry, agentLanguage };
-  const problem = passwordProblem(password);
-  if (problem) return { error: problem, name, email, industry, agentLanguage };
-
-  const ip = await clientIp();
-  const limit = hit(`signup:${ip}`);
-  if (!limit.ok) return { error: "Too many attempts. Try again in 15 minutes.", name, email, industry, agentLanguage };
-
-  const [userCount, settings, existing] = await Promise.all([
-    prisma.user.count(),
-    prisma.settings.findUnique({ where: { id: 1 }, select: { allowSignup: true, requireMfa: true } }),
-    prisma.user.findUnique({ where: { email }, select: { id: true } }),
-  ]);
-
-  const isFirst = userCount === 0;
-  if (!isFirst && settings && !settings.allowSignup) {
-    return { error: "Public sign-up is disabled. Ask your Super Admin for an account.", name, email, industry, agentLanguage };
-  }
-  if (existing) {
-    return { error: "An account with this email already exists. Please sign in.", name, email, industry, agentLanguage };
-  }
-
-  const passwordHash = await hashPassword(password);
-  const user = await prisma.user.create({
-    data: {
-      name,
-      email,
-      passwordHash,
-      role: isFirst ? "SUPER_ADMIN" : "MANAGER",
-    },
-  });
-
-  if (isFirst) {
-    await prisma.settings.upsert({
-      where: { id: 1 },
-      update: { industry, agentLanguage, requireMfa: false },
-      create: { id: 1, industry, agentLanguage, requireMfa: false },
-    });
-  }
-
-  await prisma.auditLog.create({ data: { userId: user.id, action: "user.signup", entity: "User", entityId: String(user.id), detail: { ip, isFirst } } });
-
-  const mfaRequired = process.env.REQUIRE_MFA !== "false" && (settings?.requireMfa ?? false);
-  if (mfaRequired) {
-    await startSession(user, false);
-    redirect("/setup-mfa");
-  }
-  await startSession(user, true);
-  await completeSignIn(user.id);
-  redirect("/app");
-}
-
-// ---------------------------------------------------------------- step 2: authenticator code
-
-export type MfaState = { error?: string } | undefined;
-
-export async function verifyMfa(_prev: MfaState, formData: FormData): Promise<MfaState> {
-  const jar = await cookies();
-  const expired = { error: "This sign-in expired. Go back and enter your password again." };
-  const ticket = await verifyMfaTicket(jar.get(MFA_COOKIE)?.value);
-  if (!ticket) return expired;
-  const user = await prisma.user.findUnique({ where: { id: Number(ticket.sub) } });
-  if (!user || !user.active || !user.mfaEnabledAt || !user.mfaSecret || user.sessionVersion !== ticket.v) {
-    jar.delete(MFA_COOKIE);
-    return expired;
-  }
-
-  const since = new Date(Date.now() - WINDOW_MS);
-  const failures = await prisma.auditLog.count({ where: { userId: user.id, action: "mfa.failed", at: { gte: since } } });
-  if (failures >= 5) {
-    jar.delete(MFA_COOKIE);
-    await failureDelay();
-    return { error: "Too many wrong codes. Wait 15 minutes, then sign in again." };
-  }
-
-  const input = String(formData.get("code") ?? "").trim().slice(0, 40);
-  let ok = false;
-  let usedRecovery = false;
-
-  const step = verifyCode(decryptSecret(user.mfaSecret), input, user.mfaLastStep);
-  if (step !== null) {
-    // Atomic: only one request can claim this time step (no replay, even in parallel).
-    const res = await prisma.user.updateMany({
-      where: { id: user.id, OR: [{ mfaLastStep: null }, { mfaLastStep: { lt: step } }] },
-      data: { mfaLastStep: step },
-    });
-    ok = res.count === 1;
-  } else if (input.replace(/[^A-Za-z0-9]/g, "").length >= 12) {
-    const hashes = (user.mfaRecovery as string[] | null) ?? [];
-    const h = hashRecovery(input);
-    if (hashes.includes(h)) {
-      await prisma.user.update({ where: { id: user.id }, data: { mfaRecovery: hashes.filter((x) => x !== h) } });
-      ok = usedRecovery = true;
-    }
-  }
-
-  if (!ok) {
-    await prisma.auditLog.create({ data: { userId: user.id, action: "mfa.failed", detail: { ip: await clientIp() } } });
-    await failureDelay();
-    return { error: "That code is not right. Check the newest code in your authenticator app (or use a recovery code)." };
-  }
-
-  jar.delete(MFA_COOKIE);
-  await startSession(user, true);
-  await completeSignIn(user.id);
-  if (usedRecovery) await prisma.auditLog.create({ data: { userId: user.id, action: "mfa.recovery_used" } });
+  await issueSession(user);
+  await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+  await audit(user.organizationId, user.id, "login", undefined, undefined, { ip });
   redirect(safeNext(formData.get("next")));
 }
 
-// ---------------------------------------------------------------- first-time setup
-
-const SETUP_COOKIE = `${process.env.NODE_ENV === "production" ? "__Host-" : ""}mv_mfa_setup`;
-
-export type SetupStart = { secret?: string; qr?: string; error?: string } | undefined;
-export type SetupDone = { codes?: string[]; error?: string } | undefined;
-
-export async function beginMfaSetup(): Promise<SetupStart> {
-  const s = await getSession();
-  if (!s || s.state !== "enroll") return { error: "Sign in again to set up two-factor sign-in." };
-  const secret = newSecret();
-  (await cookies()).set(SETUP_COOKIE, encryptSecret(secret), { ...mfaCookieOptions, maxAge: 10 * 60 });
-  const qr = await QRCode.toDataURL(otpauthUrl(secret, s.user.email), { margin: 1, width: 220, errorCorrectionLevel: "M", color: { dark: "#0b1a38", light: "#ffffff" } });
-  return { secret: secret.replace(/(.{4})/g, "$1 ").trim(), qr };
+export async function logout(formData?: FormData) {
+  (await cookies()).set(SESSION_COOKIE, "", clearedSessionCookie);
+  // "Sign out and create a new account" on the sign-up page comes back to the sign-up form.
+  redirect(formData?.get("to") === "signup" ? "/signup" : "/login");
 }
 
-export async function confirmMfaSetup(_prev: SetupDone, formData: FormData): Promise<SetupDone> {
-  const s = await getSession();
-  if (!s || s.state !== "enroll") return { error: "Sign in again to set up two-factor sign-in." };
-  const jar = await cookies();
-  const blob = jar.get(SETUP_COOKIE)?.value;
-  if (!blob) return { error: "Setup expired — press “Start setup” again." };
-  const secret = decryptSecret(blob);
-  const step = verifyCode(secret, String(formData.get("code") ?? ""), null);
-  if (step === null) return { error: "That code is not right. Wait for a new code in the app and try again." };
+// ---------------------------------------------------------------- create an account
 
-  const codes = newRecoveryCodes();
-  const user = await prisma.user.update({
-    where: { id: s.user.id },
-    data: {
-      mfaSecret: encryptSecret(secret),
-      mfaEnabledAt: new Date(),
-      mfaLastStep: step,
-      mfaRecovery: codes.map(hashRecovery),
-      sessionVersion: { increment: 1 }, // the half-signed-in session stops working
-    },
-  });
-  jar.delete(SETUP_COOKIE);
-  await startSession(user, true);
-  await prisma.auditLog.create({ data: { userId: user.id, action: "mfa.enabled" } });
-  await completeSignIn(user.id);
-  return { codes };
+const SignupInput = z.object({
+  company: z.string().trim().min(2, "Enter your company name.").max(120),
+  industry: z.enum(INDUSTRY_IDS).optional().catch(undefined),
+  name: z.string().trim().min(2, "Enter your name.").max(120),
+  email: z.string().trim().toLowerCase().email("Enter a valid email.").max(160),
+  password: z.string(),
+  timezone: z.string().max(40).optional(),
+});
+
+export const signupOpen = async () => (process.env.SIGNUP_MODE ?? "open").toLowerCase() !== "closed";
+
+export async function signup(_prev: FormState, formData: FormData): Promise<FormState> {
+  if (!(await signupOpen())) return { error: "New sign-ups are closed. Ask an administrator for an invitation." };
+  const ip = await clientIp();
+  const parsed = SignupInput.safeParse(Object.fromEntries(["company", "industry", "name", "email", "password", "timezone"].map((k) => [k, String(formData.get(k) ?? "")])));
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form.", email: String(formData.get("email") ?? "") };
+  const d = parsed.data;
+  const problem = passwordProblem(d.password);
+  if (problem) return { error: problem, email: d.email };
+  if (String(formData.get("terms") ?? "") !== "on") return { error: "Please accept the terms to continue.", email: d.email };
+  // Anti-abuse: 5 new accounts per IP per hour (counted across server instances).
+  const recent = await prisma.auditLog.count({ where: { action: "signup", at: { gte: new Date(Date.now() - 3_600_000) }, detail: { path: ["ip"], equals: ip } } });
+  if (recent >= 5 || !hit(`signup:${ip}`, 5, 3_600_000).ok) return { error: "Too many sign-ups from this network. Try again later.", email: d.email };
+  if (await prisma.user.findUnique({ where: { email: d.email } })) {
+    await failureDelay();
+    return { error: "An account with this email already exists. Sign in instead.", email: d.email };
+  }
+  let tz: string | undefined;
+  try {
+    if (d.timezone) {
+      new Intl.DateTimeFormat("en", { timeZone: d.timezone });
+      tz = d.timezone;
+    }
+  } catch {
+    tz = undefined;
+  }
+  const { org, user } = await createOrganization({ company: d.company, industry: d.industry, name: d.name, email: d.email, password: d.password, timezone: tz });
+  await audit(org.id, user.id, "signup", "Organization", org.id, { ip, industry: d.industry });
+  // No automatic sign-in: the form flips to "Sign in" with the e-mail filled in, and the person signs in
+  // with the password they just chose (the welcome step opens after the first sign-in).
+  return { created: true, ok: "Your workspace is ready. Sign in with your new password to start the 14-day trial.", email: d.email };
+}
+
+// ---------------------------------------------------------------- forgot / reset password
+
+export async function requestPasswordReset(_prev: FormState, formData: FormData): Promise<FormState> {
+  const email = String(formData.get("email") ?? "").trim().toLowerCase().slice(0, 160);
+  const done: FormState = { ok: "If an account exists for this email, a reset link is on its way. It works for 30 minutes." };
+  if (!z.string().email().safeParse(email).success) return { error: "Enter a valid email.", email };
+  const ip = await clientIp();
+  if (!hit(`reset:${ip}`, 5, 3_600_000).ok) return done;
+  if (!emailConfigured()) return { error: "E-mail is not set up on this server. Ask your account owner to set a new password for you in Users." };
+  const user = await prisma.user.findUnique({ where: { email } });
+  if (user?.active) {
+    const token = randomToken(32);
+    await prisma.passwordResetToken.create({ data: { userId: user.id, tokenHash: sha256(token), expiresAt: new Date(Date.now() + 30 * 60_000) } });
+    await sendEmail(email, "Reset your MultiVoice password", `Hello ${user.name},\n\nOpen this link to choose a new password (valid for 30 minutes):\n${siteUrl()}/reset-password?token=${token}\n\nIf you did not ask for this, ignore this email.`);
+    await audit(user.organizationId, user.id, "password.reset_requested", "User", user.id, { ip });
+  } else await failureDelay();
+  return done;
+}
+
+export async function resetPassword(_prev: FormState, formData: FormData): Promise<FormState> {
+  const token = String(formData.get("token") ?? "");
+  const password = String(formData.get("password") ?? "");
+  const confirm = String(formData.get("confirm") ?? "");
+  const problem = passwordProblem(password);
+  if (problem) return { error: problem };
+  if (password !== confirm) return { error: "The passwords do not match." };
+  const row = token ? await prisma.passwordResetToken.findUnique({ where: { tokenHash: sha256(token) }, include: { user: true } }) : null;
+  if (!row || row.usedAt || row.expiresAt < new Date() || !row.user.active) return { error: "This link is invalid or has expired. Ask for a new one." };
+  // Single use, and every existing session of this user is signed out.
+  const claimed = await prisma.passwordResetToken.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: new Date() } });
+  if (claimed.count !== 1) return { error: "This link was already used." };
+  await prisma.user.update({ where: { id: row.userId }, data: { passwordHash: await hashPassword(password), sessionVersion: { increment: 1 } } });
+  await audit(row.user.organizationId, row.userId, "password.reset", "User", row.userId);
+  return { ok: "Password changed. You can sign in now." };
 }

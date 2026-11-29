@@ -1,0 +1,64 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { getUser } from "@/lib/auth/guard";
+import { forOrg } from "@/lib/tenant";
+
+/**
+ * Same-origin proxy for a call recording (the page's CSP only allows connections to this site, and the
+ * waveform player needs to fetch the audio). Signed-in users only, and only recordings of their own
+ * organization's calls. The upstream URL must be a public https host (no localhost, IPs or private names).
+ */
+export const dynamic = "force-dynamic";
+
+const MAX_BYTES = 60 * 1024 * 1024;
+
+function safeUrl(raw: string): URL | null {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:") return null;
+    const h = u.hostname.toLowerCase();
+    if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || !h.includes(".")) return null;
+    // IP literals (v4 and v6) are refused: recordings live on provider storage hostnames.
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.startsWith("[") || h.includes(":")) return null;
+    return u;
+  } catch {
+    return null;
+  }
+}
+
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const user = await getUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const id = Number((await params).id);
+  if (!Number.isSafeInteger(id) || id <= 0) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const call = await forOrg(user.orgId).call.findUnique({ where: { id }, select: { recordingUrl: true } });
+  const url = call?.recordingUrl ? safeUrl(call.recordingUrl) : null;
+  if (!url) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+  const range = req.headers.get("range");
+  let upstream: Response;
+  try {
+    upstream = await fetch(url, {
+      headers: range && /^bytes=\d*-\d*$/.test(range) ? { Range: range } : {},
+      signal: AbortSignal.timeout(20_000),
+      redirect: "error",
+      cache: "no-store",
+    });
+  } catch {
+    return NextResponse.json({ error: "Recording unavailable" }, { status: 502 });
+  }
+  if (!upstream.ok || !upstream.body) return NextResponse.json({ error: "Recording unavailable" }, { status: 502 });
+  const length = Number(upstream.headers.get("content-length") ?? 0);
+  if (length > MAX_BYTES) return NextResponse.json({ error: "Recording too large" }, { status: 413 });
+
+  const type = upstream.headers.get("content-type") ?? "";
+  const headers: Record<string, string> = {
+    "Content-Type": /^audio\/|^application\/octet-stream/.test(type) ? type : "audio/wav",
+    "Cache-Control": "private, max-age=300",
+    "X-Content-Type-Options": "nosniff",
+    "Accept-Ranges": upstream.headers.get("accept-ranges") ?? "bytes",
+  };
+  if (length) headers["Content-Length"] = String(length);
+  const contentRange = upstream.headers.get("content-range");
+  if (contentRange) headers["Content-Range"] = contentRange;
+  return new NextResponse(upstream.body, { status: upstream.status === 206 ? 206 : 200, headers });
+}

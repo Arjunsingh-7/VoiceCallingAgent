@@ -2,11 +2,23 @@ import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/lib/auth/session";
 
 /**
- * The landing page is public. The portal (/app) needs a session (pages re-check MFA and role on the server).
+ * The landing page is public. The portal (/app) needs a session (pages re-check the user, organization and role on the server).
  * Provider webhooks (Vapi, Dograh, Twilio) and the dialer tick check their own secrets / signatures.
  */
-const SELF_AUTH_API = ["/api/vapi/webhook", "/api/dialer/tick", "/api/health", "/api/twilio/voice", "/api/dograh/webhook"];
-const SELF_AUTH_PREFIX = ["/api/dograh/tools/", "/api/demo/"];
+const SELF_AUTH_API = [
+  "/api/vapi/webhook", "/api/dialer/tick", "/api/jobs/tick", "/api/health", "/api/twilio/voice", "/api/dograh/webhook",
+  // Payment providers sign their webhooks; the routes verify the signature.
+  "/api/billing/razorpay/webhook", "/api/billing/stripe/webhook",
+];
+/**
+ * /api/voice/* serves custom voices (e.g. Sarvam) to the voice platform and checks the workspace webhook secret.
+ * /api/v1 is the REST API: each route authenticates itself (session cookie with a same-origin check for
+ * changes, or a workspace API token) through src/lib/api/auth.ts.
+ * /api/auth/* is "Continue with Google" (GET only; signed state cookie + PKCE, see src/lib/auth/google.ts).
+ */
+const SELF_AUTH_PREFIX = ["/api/dograh/tools/", "/api/hooks/", "/api/v1/", "/api/voice/", "/api/auth/"];
+/** Public API for the website (the "Talk to the bot" demo): no session, but same-origin only. */
+const PUBLIC_API_PREFIX = ["/api/demo/"];
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
@@ -24,6 +36,8 @@ export async function middleware(req: NextRequest) {
     if (!ok) return NextResponse.json({ message: "Cross-site request blocked" }, { status: 403 });
   }
 
+  if (PUBLIC_API_PREFIX.some((p) => pathname.startsWith(p))) return NextResponse.next();
+
   const session = await verifySession(req.cookies.get(SESSION_COOKIE)?.value);
   if (session) return NextResponse.next();
   if (pathname.startsWith("/api/")) return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
@@ -34,4 +48,4 @@ export async function middleware(req: NextRequest) {
 }
 
 // Only private areas run the middleware: the public landing page, sign-in and static files stay fast.
-export const config = { matcher: ["/app", "/app/:path*", "/setup-mfa", "/api/:path*"] };
+export const config = { matcher: ["/app", "/app/:path*", "/api/:path*"] };

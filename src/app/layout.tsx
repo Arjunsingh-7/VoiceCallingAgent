@@ -1,9 +1,9 @@
 import type { Metadata, Viewport } from "next";
-import { Manrope } from "next/font/google";
+import { Inter } from "next/font/google";
 import { siteUrl } from "@/lib/site";
 import "./globals.css";
 
-const ui = Manrope({ subsets: ["latin"], variable: "--font-ui", display: "swap" });
+const ui = Inter({ subsets: ["latin"], variable: "--font-ui", display: "swap" });
 
 const site = siteUrl();
 
@@ -15,7 +15,7 @@ export const metadata: Metadata = {
   formatDetection: { telephone: false },
 };
 
-export const viewport: Viewport = { themeColor: "#2563eb", width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { themeColor: "#071c16", width: "device-width", initialScale: 1 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

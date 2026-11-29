@@ -1,2 +1,0 @@
--- AlterTable
-ALTER TABLE "Settings" ADD COLUMN IF NOT EXISTS "requireMfa" BOOLEAN NOT NULL DEFAULT true;

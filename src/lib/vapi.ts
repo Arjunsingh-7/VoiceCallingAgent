@@ -4,14 +4,13 @@ import { ProviderError, classifyFailure } from "./providers/failover";
 
 /**
  * Vapi runs the conversation (speech-to-text, the AI model, the voice) and the phone line (a Twilio number
- * imported into Vapi by `npm run vapi:setup`). This app places outbound calls through Vapi's API and receives every call event on
- * /api/vapi/webhook. The private API key never leaves the server.
+ * imported into Vapi). Each organization uses its own Vapi key (encrypted in Settings); calls are placed
+ * through Vapi's API and every call event arrives on /api/hooks/<org public key>/vapi.
  */
 
 /** VAPI_API_BASE: only for tests against a mock server. */
 const BASE = process.env.VAPI_API_BASE?.trim() || "https://api.vapi.ai";
 
-export const vapiConfigured = () => Boolean(process.env.VAPI_API_KEY?.trim());
 
 export type VapiCustomer = { number?: string; name?: string };
 export type VapiCall = {
@@ -36,14 +35,15 @@ export class VapiError extends ProviderError {
 
 /** Place an outbound call. Returns the Vapi call id. */
 export async function createVapiCall(input: {
+  apiKey: string | null;
   assistantId: string;
   phoneNumberId: string;
   customer: { number: string; name?: string };
   variableValues?: Record<string, string>;
   name?: string;
 }): Promise<{ id: string; status?: string }> {
-  const key = process.env.VAPI_API_KEY?.trim();
-  if (!key) throw new VapiError("VAPI_API_KEY is not set on the server", 401);
+  const key = input.apiKey?.trim();
+  if (!key) throw new VapiError("No Vapi API key saved for this account (Settings → Integrations)", 401);
   let res: Response;
   try {
     res = await fetch(`${BASE}/call`, {
@@ -83,14 +83,41 @@ export const same = (a: string, b: string) => {
 };
 
 /**
- * Webhook authentication. In Vapi, create a Bearer Token credential (Dashboard → Integrations → Server
- * Configuration) with the same value as VAPI_WEBHOOK_SECRET. Vapi then sends `Authorization: Bearer <secret>`.
- * The older `x-vapi-secret` header is accepted too. Without a configured secret every request is refused.
+ * Webhook authentication: the provider must send this organization's secret as `Authorization: Bearer …`
+ * (or `x-vapi-secret` / `x-api-key`). Compared in constant time. No secret configured → refused.
  */
-export function webhookAuthorized(headers: Headers, envName = "VAPI_WEBHOOK_SECRET"): boolean {
-  const secret = process.env[envName]?.trim();
-  if (!secret || secret.length < 24) return false;
+export function webhookAuthorized(headers: Headers, secret: string | null | undefined): boolean {
+  const want = secret?.trim();
+  if (!want || want.length < 24) return false;
   const auth = headers.get("authorization") ?? "";
   const bearer = /^bearer\s+/i.test(auth) ? auth.replace(/^bearer\s+/i, "").trim() : "";
-  return same(bearer, secret) || same(headers.get("x-vapi-secret") ?? "", secret) || same(headers.get("x-api-key") ?? "", secret);
+  return same(bearer, want) || same(headers.get("x-vapi-secret") ?? "", want) || same(headers.get("x-api-key") ?? "", want);
+}
+
+/** Vapi REST call with an organization's key (assistants, tools, phone numbers). */
+export async function vapiApi<T = unknown>(apiKey: string, method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(20_000),
+      cache: "no-store",
+    });
+  } catch (e) {
+    throw new VapiError(`Vapi unreachable: ${e instanceof Error ? e.message : "network error"}`, 0);
+  }
+  const text = await res.text();
+  let j: unknown = {};
+  try {
+    j = text ? JSON.parse(text) : {};
+  } catch {
+    j = { message: text.slice(0, 300) };
+  }
+  if (!res.ok) {
+    const m = (j as { message?: string | string[] }).message;
+    throw new VapiError(`Vapi ${method} ${path} → ${res.status}: ${Array.isArray(m) ? m.join("; ") : m ?? text.slice(0, 200)}`, res.status);
+  }
+  return j as T;
 }

@@ -4,16 +4,8 @@ import { siteUrl } from "@/lib/site";
 const site = siteUrl();
 
 export default function robots(): MetadataRoute.Robots {
-  const disallow = ["/app", "/api", "/login", "/setup-mfa"];
   return {
-    rules: [
-      { userAgent: "*", allow: "/", disallow },
-      { userAgent: "GPTBot", allow: "/", disallow },
-      { userAgent: "OAI-SearchBot", allow: "/", disallow },
-      { userAgent: "PerplexityBot", allow: "/", disallow },
-      { userAgent: "ClaudeBot", allow: "/", disallow },
-      { userAgent: "Google-Extended", allow: "/", disallow },
-    ],
+    rules: [{ userAgent: "*", allow: "/", disallow: ["/app", "/api", "/login", "/forgot-password", "/reset-password"] }],
     sitemap: `${site}/sitemap.xml`,
     host: site,
   };

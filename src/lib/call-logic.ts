@@ -40,7 +40,7 @@ export function readReport(message: Record<string, unknown>): CallReport {
   const m = message as {
     endedReason?: string; summary?: string; recordingUrl?: string; transcript?: string; cost?: number;
     startedAt?: string; endedAt?: string; durationSeconds?: number;
-    analysis?: { summary?: string; successEvaluation?: unknown };
+    analysis?: { summary?: string; successEvaluation?: unknown; structuredData?: unknown };
     artifact?: { transcript?: string; recordingUrl?: string; recording?: { mono?: { combinedUrl?: string }; stereoUrl?: string; url?: string }; messages?: unknown[] };
     messages?: unknown[];
     call?: { startedAt?: string; endedAt?: string; cost?: number };
@@ -72,6 +72,8 @@ export function readReport(message: Record<string, unknown>): CallReport {
     durationSec,
     messages,
     customerSpoke: messages.some((x) => x.role === "user" && x.text.length > 1),
+    ...(m.analysis?.structuredData !== undefined ? { structuredData: m.analysis.structuredData } : {}),
+    ...(m.analysis?.successEvaluation !== undefined ? { successEvaluation: m.analysis.successEvaluation } : {}),
   };
 }
 
@@ -87,6 +89,9 @@ export type CallReport = {
   customerSpoke: boolean;
   /** A result the provider already worked out (Dograh disposition). */
   outcomeHint?: OutcomeValue | null;
+  /** Vapi end-of-call analysis: structured data (answers by field key) and success evaluation, when sent. */
+  structuredData?: unknown;
+  successEvaluation?: unknown;
 };
 
 const parseDate = (v: unknown) => {
@@ -141,12 +146,22 @@ export const TOOL_INPUTS = {
     company: z.string().trim().max(120).optional(),
     city: z.string().trim().max(80).optional(),
     notes: z.string().trim().max(1000).optional(),
+    /** Industry details, e.g. { budget: "80 lakh", location: "Baner" } — keys come from the industry template. */
+    fields: z.record(z.string().max(40), z.string().max(300)).optional(),
   }),
   book_appointment: z.object({ date, time, notes: z.string().trim().max(500).optional() }),
   schedule_callback: z.object({ date, time: time.optional() }),
   create_follow_up: z.object({ reason: z.string().trim().min(2).max(120), details: z.string().trim().max(1000).optional() }),
   mark_do_not_call: z.object({}).passthrough(),
   record_outcome: z.object({ outcome: z.enum(["INTERESTED", "NOT_INTERESTED", "COMPLETED"]) }),
+  /** Conversation Intelligence: one answer to one questionnaire question. */
+  record_answer: z.object({
+    field_key: z.string().trim().min(1).max(40),
+    answer: z.string().trim().max(1000),
+    value: z.string().trim().max(1000).optional(),
+    confidence: z.coerce.number().min(0).max(1).optional(),
+    needs_clarification: z.coerce.boolean().optional(),
+  }),
 } as const;
 export type ToolName = keyof typeof TOOL_INPUTS;
 
@@ -223,6 +238,8 @@ export type DograhEvent = {
   runId: string | null;
   direction: "INBOUND" | "OUTBOUND" | null;
   phone: string | null;
+  /** The Dograh agent that ran the call, when the payload says. */
+  agentUuid: string | null;
   transcriptUrl: string | null;
   report: CallReport;
 };
@@ -251,6 +268,7 @@ export function readDograhPayload(body: Record<string, unknown>): DograhEvent {
     runId: runId && /^[\w-]{1,60}$/.test(runId) ? runId : null,
     direction: dir.startsWith("in") ? "INBOUND" : dir.startsWith("out") ? "OUTBOUND" : null,
     phone: get("phone", "phone_number", "caller_number", "customer_number"),
+    agentUuid: (() => { const v = get("agent_uuid", "workflow_uuid"); return v && /^[\w-]{1,80}$/.test(v) ? v : null; })(),
     transcriptUrl: get("transcript_url"),
     report: {
       endedReason: disposition ? `dograh:${disposition.slice(0, 70)}` : null,

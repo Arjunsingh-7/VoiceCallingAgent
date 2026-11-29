@@ -105,6 +105,7 @@ async function main() {
     const pass = await ask("3) Supabase database password (hidden)", { hidden: true });
     const adminEmail = (await ask("Your login email for the portal", { fallback: "admin@example.com" })).toLowerCase();
     const adminName = await ask("Your name", { fallback: "IT Admin" });
+    const company = await ask("Your company name", { fallback: "My Business" });
     adminPassword = password();
 
     const fill = (u) => u.trim().replace(/^"|"$/g, "").replace(/^DATABASE_URL=|^DIRECT_URL=/, "").replace(/^"|"$/g, "")
@@ -123,6 +124,8 @@ async function main() {
       .replace(/^DATABASE_URL=.*$/m, `DATABASE_URL="${appUrl}"`)
       .replace(/^DIRECT_URL=.*$/m, `DIRECT_URL="${migUrl}"`)
       .replace(/^AUTH_SECRET=.*$/m, `AUTH_SECRET="${secret()}"`)
+      .replace(/^ENCRYPTION_KEY=.*$/m, `ENCRYPTION_KEY="${secret()}"`)
+      .replace(/^SEED_COMPANY=.*$/m, `SEED_COMPANY="${company.replace(/"/g, "")}"`)
       .replace(/^VAPI_WEBHOOK_SECRET=.*$/m, `VAPI_WEBHOOK_SECRET="${secret()}"`)
       .replace(/^CRON_SECRET=.*$/m, `CRON_SECRET="${secret(24)}"`)
       .replace(/^DOGRAH_WEBHOOK_SECRET=.*$/m, `DOGRAH_WEBHOOK_SECRET="${secret()}"`)
@@ -157,8 +160,8 @@ async function main() {
     console.log(yellow("Save it in a password manager. It is also in .env as SEED_ADMIN_PASSWORD."));
   } else console.log("Password:                  SEED_ADMIN_PASSWORD in .env");
   console.log(`\nFor Vercel, copy these from .env into Project → Settings → Environment Variables:`);
-  console.log("  DATABASE_URL, DIRECT_URL, AUTH_SECRET, VAPI_WEBHOOK_SECRET, DOGRAH_WEBHOOK_SECRET, CRON_SECRET, APP_URL");
-  console.log("  + VAPI_API_KEY and NEXT_PUBLIC_VAPI_PUBLIC_KEY from the Vapi dashboard (see docs/VAPI-SETUP.md)\n");
+  console.log("  DATABASE_URL, DIRECT_URL, AUTH_SECRET, ENCRYPTION_KEY, CRON_SECRET, APP_URL, SIGNUP_MODE");
+  console.log("  Vapi / Twilio keys are pasted per workspace in the portal: Settings → Integrations.\n");
 }
 
 main().catch((e) => {

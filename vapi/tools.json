@@ -4,19 +4,51 @@
     "function": {
       "name": "search_knowledge",
       "description": "Search the uploaded documents (FAQs, PDFs, policies, product and technical guides). Call it for EVERY question before answering, then answer in one or two sentences from the passages.",
-      "parameters": { "type": "object", "properties": { "question": { "type": "string", "description": "The caller's question in a few words" } }, "required": ["question"] }
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "description": "The caller's question in a few words"
+          }
+        },
+        "required": [
+          "question"
+        ]
+      }
     }
   },
   {
     "type": "function",
     "function": {
       "name": "save_contact_details",
-      "description": "Save details the caller shared about themselves.",
+      "description": "Save details the caller shared: name, email, company, city, and the industry details listed in your instructions (put those in `fields`, e.g. {\"budget\": \"80 lakh\", \"location\": \"Baner\"}).",
       "parameters": {
         "type": "object",
         "properties": {
-          "name": { "type": "string" }, "email": { "type": "string" }, "company": { "type": "string" },
-          "city": { "type": "string" }, "notes": { "type": "string", "description": "Anything useful for the team, in one or two sentences" }
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "company": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string",
+            "description": "Anything useful for the team, in one or two sentences"
+          },
+          "fields": {
+            "type": "object",
+            "description": "Industry details with the exact keys from your instructions; values are short text",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
         }
       }
     }
@@ -29,11 +61,22 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "date": { "type": "string", "description": "YYYY-MM-DD" },
-          "time": { "type": "string", "description": "HH:MM, 24-hour, business time zone" },
-          "notes": { "type": "string" }
+          "date": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "time": {
+            "type": "string",
+            "description": "HH:MM, 24-hour, business time zone"
+          },
+          "notes": {
+            "type": "string"
+          }
         },
-        "required": ["date", "time"]
+        "required": [
+          "date",
+          "time"
+        ]
       }
     }
   },
@@ -42,7 +85,22 @@
     "function": {
       "name": "schedule_callback",
       "description": "The caller wants to be called back later. The system calls them again at that time.",
-      "parameters": { "type": "object", "properties": { "date": { "type": "string", "description": "YYYY-MM-DD" }, "time": { "type": "string", "description": "HH:MM, 24-hour (optional)" } }, "required": ["date"] }
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "time": {
+            "type": "string",
+            "description": "HH:MM, 24-hour (optional)"
+          }
+        },
+        "required": [
+          "date"
+        ]
+      }
     }
   },
   {
@@ -50,7 +108,22 @@
     "function": {
       "name": "create_follow_up",
       "description": "Create a task for the team: a question you could not answer, a request for a human, or anything that needs action.",
-      "parameters": { "type": "object", "properties": { "reason": { "type": "string", "description": "Short title" }, "details": { "type": "string", "description": "The exact question or request" } }, "required": ["reason"] }
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Short title"
+          },
+          "details": {
+            "type": "string",
+            "description": "The exact question or request"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      }
     }
   },
   {
@@ -58,7 +131,10 @@
     "function": {
       "name": "mark_do_not_call",
       "description": "The caller asked never to be called again.",
-      "parameters": { "type": "object", "properties": {} }
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
     }
   },
   {
@@ -66,7 +142,58 @@
     "function": {
       "name": "record_outcome",
       "description": "Record how the conversation ended when no other tool did.",
-      "parameters": { "type": "object", "properties": { "outcome": { "type": "string", "enum": ["INTERESTED", "NOT_INTERESTED", "COMPLETED"] } }, "required": ["outcome"] }
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "INTERESTED",
+              "NOT_INTERESTED",
+              "COMPLETED"
+            ]
+          }
+        },
+        "required": [
+          "outcome"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "record_answer",
+      "description": "Record the caller's answer to one question from your question list, right after they answer. Only record what the caller actually said; never guess. If the answer is unclear after asking twice, set needs_clarification to true.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "field_key": {
+            "type": "string",
+            "description": "The key of the question, exactly as shown in brackets in your question list, e.g. budget"
+          },
+          "answer": {
+            "type": "string",
+            "description": "The caller's exact words"
+          },
+          "value": {
+            "type": "string",
+            "description": "The normalized value: digits for numbers (25 lakh -> 2500000), yes/no, the matching option, YYYY-MM-DD for dates"
+          },
+          "confidence": {
+            "type": "number",
+            "description": "How sure you are, 0 to 1"
+          },
+          "needs_clarification": {
+            "type": "boolean",
+            "description": "True when the caller's answer stayed unclear"
+          }
+        },
+        "required": [
+          "field_key",
+          "answer"
+        ]
+      }
     }
   }
 ]

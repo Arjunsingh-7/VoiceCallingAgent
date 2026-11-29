@@ -1,11 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
+import { runAllDialers } from "@/lib/dialer";
 import { badSecret, blocked, requestIp } from "@/lib/rate-limit";
-import { runDialer } from "@/lib/dialer";
 
 /**
- * Dialer heartbeat. Vercel Cron calls this with `Authorization: Bearer CRON_SECRET` (see vercel.json);
- * any other scheduler (cron-job.org, GitHub Actions) can do the same.
+ * Dialer heartbeat for every organization that switched automatic calling on. Vercel Cron calls this with
+ * `Authorization: Bearer CRON_SECRET` (see vercel.json); any other scheduler can do the same.
  */
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -25,8 +25,8 @@ async function tick(req: NextRequest) {
     badSecret(ip);
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const r = await runDialer();
-  return NextResponse.json({ placed: r.placed, failed: r.failed, closedStale: r.closed, ready: r.status.ready, reasons: r.status.reasons });
+  const results = await runAllDialers();
+  return NextResponse.json({ organizations: results.length, placed: results.reduce((a, r) => a + r.placed, 0), failed: results.reduce((a, r) => a + r.failed, 0) });
 }
 
 export const GET = tick;

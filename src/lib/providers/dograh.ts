@@ -4,11 +4,11 @@ import { ProviderError, classifyFailure } from "./failover";
 /**
  * Dograh (open-source voice agent platform, hosted at app.dograh.com or self-hosted): the second provider.
  * Outbound: POST {base}/api/v1/public/agent/workflow/{agentUuid} with X-API-Key.
- * Events come back through a Webhook node → /api/dograh/webhook, tools through HTTP API tools → /api/dograh/tools/<name>.
+ * Events come back through a Webhook node → /api/hooks/<org>/dograh, tools via HTTP API tools → /api/hooks/<org>/dograh/tools/<name>.
  */
-export const dograhConfigured = () => Boolean(process.env.DOGRAH_API_KEY?.trim());
 
 export async function createDograhCall(input: {
+  apiKey: string | null;
   baseUrl: string;
   agentUuid: string;
   phoneNumber: string;
@@ -16,8 +16,8 @@ export async function createDograhCall(input: {
   telephonyConfigId?: number | null;
   fromNumberId?: number | null;
 }): Promise<{ id: string; status?: string }> {
-  const key = process.env.DOGRAH_API_KEY?.trim();
-  if (!key) throw new ProviderError("DOGRAH_API_KEY is not set on the server", "dograh", "auth");
+  const key = input.apiKey?.trim();
+  if (!key) throw new ProviderError("No Dograh API key saved for this account", "dograh", "auth");
   const base = input.baseUrl.replace(/\/$/, "");
   if (!/^https?:\/\//.test(base)) throw new ProviderError("Dograh base URL must start with https://", "dograh", "request");
   let res: Response;
@@ -49,5 +49,8 @@ export async function createDograhCall(input: {
     const msg = `Dograh ${res.status}: ${detail}`;
     throw new ProviderError(msg, "dograh", res.ok ? "request" : classifyFailure(res.status, detail), res.status);
   }
-  return { id: `dograh:${j.workflow_run_id}`, status: "queued" };
+  return { id: String(j.workflow_run_id), status: "queued" };
 }
+
+/** Our call id for a Dograh run. Run ids are only unique inside one Dograh account, so the organization is part of it. */
+export const dograhExternalId = (orgId: number, runId: string | number) => `dograh:${orgId}:${runId}`;

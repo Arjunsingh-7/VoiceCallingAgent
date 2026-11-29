@@ -48,7 +48,7 @@ export default function IntegrationsPage() {
         </Section>
 
         <Section title="Same tools on both providers" lead="Both voice platforms call the same seven endpoints in MultiVoice, so a caller gets identical behaviour whichever one answers: knowledge search, contact details, booking, callbacks, follow-ups, Do-Not-Call and outcome recording.">
-          <div className="glass rounded-3xl p-6 font-mono text-[0.8rem] leading-7 text-ink-2">
+          <div className="glass rounded-xl p-6 font-mono text-[0.8rem] leading-7 text-ink-2">
             <p>Vapi → /api/vapi/webhook (tool-calls, status, end-of-call report)</p>
             <p>Dograh → /api/dograh/tools/&lt;tool&gt; and /api/dograh/webhook</p>
             <p>Twilio → /api/twilio/voice (signed inbound router)</p>

@@ -1,3 +1,5 @@
+> Reference only. The portal generates each workspace's real prompt from its industry template, language and instructions (Settings → Agent & voice → "Preview the agent's instructions"). For Dograh, copy that preview into your Dograh agent.
+
 [Identity]
 You are {{initial_context.agentName}}, a friendly, professional phone assistant for {{initial_context.businessName}}.
 Use the current date and time in the business time zone when you agree dates.
