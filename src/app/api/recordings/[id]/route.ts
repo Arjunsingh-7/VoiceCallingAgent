@@ -25,6 +25,25 @@ function safeUrl(raw: string): URL | null {
   }
 }
 
+async function fetchRecording(startUrl: URL, rangeHeader: Record<string, string>): Promise<Response | null> {
+  let current: URL | null = startUrl;
+  for (let i = 0; i < 4 && current; i++) {
+    const res: Response = await fetch(current, {
+      headers: rangeHeader,
+      signal: AbortSignal.timeout(20_000),
+      redirect: "manual",
+      cache: "no-store",
+    });
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get("location");
+      current = loc ? safeUrl(new URL(loc, current).toString()) : null;
+      continue;
+    }
+    return res;
+  }
+  return null;
+}
+
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const user = await getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -35,18 +54,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!url) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const range = req.headers.get("range");
-  let upstream: Response;
+  const rangeHeader: Record<string, string> = range && /^bytes=\d*-\d*$/.test(range) ? { Range: range } : {};
+  let upstream: Response | null;
   try {
-    upstream = await fetch(url, {
-      headers: range && /^bytes=\d*-\d*$/.test(range) ? { Range: range } : {},
-      signal: AbortSignal.timeout(20_000),
-      redirect: "error",
-      cache: "no-store",
-    });
+    upstream = await fetchRecording(url, rangeHeader);
   } catch {
     return NextResponse.json({ error: "Recording unavailable" }, { status: 502 });
   }
-  if (!upstream.ok || !upstream.body) return NextResponse.json({ error: "Recording unavailable" }, { status: 502 });
+  if (!upstream || !upstream.ok || !upstream.body) return NextResponse.json({ error: "Recording unavailable" }, { status: 502 });
   const length = Number(upstream.headers.get("content-length") ?? 0);
   if (length > MAX_BYTES) return NextResponse.json({ error: "Recording too large" }, { status: 413 });
 
