@@ -7,7 +7,7 @@ function csp(voice: boolean) {
   return [
     "default-src 'self'",
     // Next.js needs inline bootstrap scripts; dev mode also needs eval for hot reload.
-    `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}${voice ? " https://c.daily.co https://*.daily.co" : ""}`,
+    `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}${voice ? " blob: https://c.daily.co https://*.daily.co" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
