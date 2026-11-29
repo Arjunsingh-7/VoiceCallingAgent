@@ -27,7 +27,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ org: strin
     return json({ error: "Unknown account" }, 404);
   }
   const s = await getSettings(org.id);
-  if (!webhookAuthorized(req.headers, orgKeys(org, s).webhookSecret)) {
+  if (!webhookAuthorized(req.headers, (await orgKeys(org, s)).webhookSecret)) {
     badSecret(ip);
     return json({ error: "Unauthorized" }, 401);
   }

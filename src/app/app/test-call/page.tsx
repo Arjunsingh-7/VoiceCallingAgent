@@ -1,19 +1,20 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/PortalLink";
 import { Bot, FlaskConical, KeyRound } from "lucide-react";
 import { LANGUAGES, LLM_MODELS, VAPI_VOICES, VOICE_PRESETS } from "@/lib/agent-config";
 import { agentById, defaultAgent, listAgents } from "@/lib/agents";
 import { requireUser } from "@/lib/auth/guard";
-import { orgEntitlement } from "@/lib/billing/entitlement";
+import { callsAllowed, orgEntitlement } from "@/lib/billing/entitlement";
+import { walletSummary } from "@/lib/wallet";
+import { formatPaise } from "@/lib/wallet-math";
 import { industryOf } from "@/lib/industries";
 import { TEAM } from "@/lib/roles";
 import { loadOrg, orgKeys } from "@/lib/org";
 import { getSettings } from "@/lib/settings";
 import { cn } from "@/lib/util";
 import { Badge, Card, PageTitle } from "../_components/ui";
-import { DraftTest } from "./DraftTest";
+import { AgentTest } from "./DraftTest";
 import { QuickTest } from "./QuickTest";
-import { TestCall } from "./TestCall";
 
 export const metadata: Metadata = { title: "Test call" };
 
@@ -21,14 +22,14 @@ export default async function TestCallPage({ searchParams }: { searchParams: Pro
   const user = await requireUser(TEAM);
   const s = await getSettings(user.orgId);
   const org = (await loadOrg(user.orgId))!;
-  const publicKey = orgKeys(org, s).vapiPublicKey ?? "";
-  const ent = await orgEntitlement(user.orgId);
+  const [keys, ent, wallet] = await Promise.all([orgKeys(org, s), orgEntitlement(user.orgId), walletSummary(user.orgId)]);
+  const voiceReady = Boolean(keys.vapiApiKey);
+  const platform = org.usePlatformKeys;
   const sp = await searchParams;
   const mode = sp.mode === "quick" ? "quick" : "agent";
   const agents = await listAgents(org);
   const picked = await agentById(org, Number(sp.agent) || null);
   const agent = picked?.active ? picked : await defaultAgent(org);
-  const variables = { businessName: s.businessName, agentName: agent.agentName, customerName: user.name.split(" ")[0], company: "", city: "", notes: "Browser test call by staff." };
 
   const tab = (m: "agent" | "quick", label: string, Icon: typeof Bot) => (
     <Link
@@ -49,28 +50,37 @@ export default async function TestCallPage({ searchParams }: { searchParams: Pro
         {tab("quick", "Without an agent (quick test)", FlaskConical)}
       </nav>
 
-      {!ent.active ? (
+      {wallet && !wallet.unbilled && (
+        <p className="mb-4 text-sm text-muted">
+          Test calls use real minutes: {formatPaise(wallet.ratePaisePerMin)}/min from your wallet (balance <b className="text-ink">{formatPaise(wallet.balancePaise)}</b>
+          {wallet.minutesLeft !== null && <> · about {wallet.minutesLeft} min</>}). <Link href="/app/billing" className="font-semibold text-primary hover:underline">Recharge</Link>
+        </p>
+      )}
+      {!callsAllowed(ent) ? (
         <Card>
-          <p className="text-sm text-ink-2">{ent.message ?? "Choose a plan to run test calls."}</p>
-          <Link href="/app/billing" className="btn btn-sm mt-4">Choose a plan</Link>
+          <p className="text-sm text-ink-2">{ent.message ?? "Recharge your wallet to run test calls."}</p>
+          <Link href="/app/billing" className="btn btn-sm mt-4">Recharge wallet</Link>
         </Card>
-      ) : !publicKey ? (
+      ) : !voiceReady ? (
         <Card>
-          <h2 className="flex items-center gap-2 font-semibold"><KeyRound size={16} className="text-primary" /> Add your Vapi public key</h2>
+          <h2 className="flex items-center gap-2 font-semibold"><KeyRound size={16} className="text-primary" /> {platform ? "Add the Vapi private key" : "Voice service is being set up"}</h2>
           <p className="mt-2 text-sm text-ink-2">
-            Browser tests use your Vapi <b>public</b> key. Save it in <Link href="/app/settings" className="font-semibold text-primary hover:underline">Settings → Integrations</Link>, then come back here.
+            {platform ? (
+              <>Save the platform&apos;s Vapi <b>private</b> key on the <Link href="/app/connections" className="font-semibold text-primary hover:underline">Connections</Link> page, then come back here.</>
+            ) : (
+              "Your workspace's calling line is being activated. Please contact support if this takes more than a few minutes."
+            )}
           </p>
         </Card>
       ) : mode === "quick" ? (
         <QuickTest
-          publicKey={publicKey}
           businessName={s.businessName}
           languages={LANGUAGES.map((l) => ({ id: l.id, label: l.label }))}
           voices={[
-            { group: "Natural (Vapi)", options: VAPI_VOICES.map((v) => ({ id: `vapi:${v.id}`, label: v.label })) },
-            { group: "Standard (Azure)", options: VOICE_PRESETS.map((v) => ({ id: `azure:${v.id}`, label: v.label })) },
+            { group: "Natural voices", options: VAPI_VOICES.map((v) => ({ id: `vapi:${v.id}`, label: v.label })) },
+            { group: "Standard voices", options: VOICE_PRESETS.map((v) => ({ id: `azure:${v.id}`, label: v.label })) },
           ]}
-          models={[...LLM_MODELS]}
+          models={platform ? [...LLM_MODELS] : []}
         />
       ) : (
         <>
@@ -90,16 +100,12 @@ export default async function TestCallPage({ searchParams }: { searchParams: Pro
               <Badge tone="green" dot>Connected · results saved as a browser test</Badge>
             ) : (
               <>
-                <Badge tone="amber" dot>Not connected · draft test, nothing saved</Badge>
+                <Badge tone="amber" dot>Not connected · draft test, saved as a browser test</Badge>
                 <span className="text-xs">Tools (booking, CRM) switch on after <Link href={`/app/agents/${agent.id}`} className="font-semibold text-primary hover:underline">Connect</Link>.</span>
               </>
             )}
           </p>
-          {agent.vapiAssistantId ? (
-            <TestCall key={agent.id} publicKey={publicKey} assistantId={agent.vapiAssistantId} variables={variables} title={`${agent.agentName} · ${s.businessName}`} badge="Live · saved" />
-          ) : (
-            <DraftTest key={agent.id} publicKey={publicKey} agentId={agent.id} variables={variables} title={`${agent.agentName} · ${s.businessName}`} />
-          )}
+          <AgentTest key={agent.id} agentId={agent.id} title={`${agent.agentName} · ${s.businessName}`} badge={agent.vapiAssistantId ? "Live · saved" : "Draft · saved as test"} />
         </>
       )}
     </>

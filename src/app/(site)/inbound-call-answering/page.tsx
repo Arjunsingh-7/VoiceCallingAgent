@@ -30,7 +30,7 @@ export default function InboundPage() {
         <Section title="What happens on an inbound call">
           <Prose>
             <h3>1. The greeting</h3>
-            <p>The call reaches your Twilio number and is routed to the healthiest voice provider. The assistant introduces itself with your business name and asks how it can help.</p>
+            <p>The call reaches your business number and is answered by your agent within a ring. The assistant introduces itself with your business name and asks how it can help.</p>
             <h3>2. The answer</h3>
             <p>For each question it looks up your knowledge base and replies in one or two sentences, starting with the answer rather than with filler. If the caller wants more, it continues; if not, it moves on.</p>
             <h3>3. The next step</h3>

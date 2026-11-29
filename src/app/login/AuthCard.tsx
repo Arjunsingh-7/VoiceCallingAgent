@@ -108,7 +108,7 @@ export function AuthCard(props: {
           {props.signupOpen && (
             <p className="mt-6 text-center text-sm text-muted">
               New to MultiVoice?{" "}
-              <button type="button" onClick={() => setSide("signup")} className="font-bold text-primary hover:underline">Start your free trial</button>
+              <button type="button" onClick={() => setSide("signup")} className="font-bold text-primary hover:underline">Create a free account</button>
             </p>
           )}
         </div>
@@ -117,7 +117,7 @@ export function AuthCard(props: {
         {props.signupOpen && (
           <div ref={signupRef} className={`${s.face} ${s.back} ${face}`} inert={side !== "signup"} aria-hidden={side !== "signup"}>
             <h1 className="text-[1.65rem] font-bold leading-tight tracking-[-0.025em] text-ink">Create your workspace</h1>
-            <p className="mt-1.5 text-[0.95rem] text-muted">14-day free trial · no card needed. Your workspace starts empty and private to your team.</p>
+            <p className="mt-1.5 text-[0.95rem] text-muted">Free to sign up · no card, no API keys. Pay per minute from a prepaid wallet. Your workspace starts empty and private to your team.</p>
             {googleError && side === "signup" && <p role="alert" className="mt-4 rounded-xl bg-amber-50 px-3 py-2.5 text-sm text-amber-800 ring-1 ring-amber-600/20">{googleError}</p>}
             {props.google && (
               <>

@@ -115,3 +115,19 @@ password later with "Forgot password".
 International can take foreign cards once enabled on your account.
 
 Full details: docs/BILLING.md.
+
+## 9. Website demo bot ("Talk to the bot" on /demo and the landing chat)
+
+The demo bot replies with a real AI model, grounded on each example business's facts, and falls back to the
+built-in FAQ bot when no key is set, a free quota runs out, or the AI is slow (over about 9 seconds). Keys stay
+on the server; visitors never see which AI answers (it introduces itself as MultiVoice AI).
+
+| Variable (platform env, or the platform owner's Connections page) | Free? | Notes |
+|---|---|---|
+| `GEMINI_API_KEY` | Free tier in Google AI Studio (rate limited) | **Recommended**, tried first. Good Hindi and English. aistudio.google.com/apikey |
+| `GROQ_API_KEY` | Free tier (rate limited) | Tried second; very fast. console.groq.com/keys |
+| `OPENROUTER_API_KEY` | Free models (ids end in `:free`) | Tried third. openrouter.ai/keys |
+
+Optional model overrides: `DEMO_GEMINI_MODEL` (default `gemini-2.5-flash`), `DEMO_GROQ_MODEL` (default
+`llama-3.3-70b-versatile`), `DEMO_OPENROUTER_MODEL` (default `meta-llama/llama-3.3-70b-instruct:free`). Each visitor
+address gets up to 150 AI replies a day (40 messages per 5 minutes); after that the FAQ bot answers.

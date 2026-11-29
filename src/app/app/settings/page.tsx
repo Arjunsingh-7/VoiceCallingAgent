@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { Bot, Building2, Clock, KeyRound, Link2, Shuffle } from "lucide-react";
+import Link from "@/components/PortalLink";
+import { Bot, Building2, Clock, KeyRound, Link2, Shuffle, Wallet } from "lucide-react";
+import { isPlatformAdmin } from "@/lib/auth/platform";
 import { requireUser } from "@/lib/auth/guard";
 import { masked } from "@/lib/crypto";
 import { loadOrg, orgKeys } from "@/lib/org";
@@ -29,8 +30,9 @@ export default async function SettingsPage() {
   const user = await requireUser(MANAGERS);
   const org = (await loadOrg(user.orgId))!;
   const s = await getSettings(user.orgId);
-  const keys = orgKeys(org, s);
+  const keys = (await orgKeys(org, s));
   const isAdmin = ADMINS.includes(user.role);
+  const platform = await isPlatformAdmin(user);
   const app = siteUrl();
   const [setup, states] = await Promise.all([providerSetup(org), providerStates(org)]);
   const now = new Date();
@@ -40,7 +42,7 @@ export default async function SettingsPage() {
 
   return (
     <>
-      <PageTitle eyebrow="Admin" title="Settings" sub="Business details, calling rules and integrations. Everything here belongs to this workspace only; API keys are stored encrypted." />
+      <PageTitle eyebrow="Admin" title="Settings" sub={platform ? "Business details, calling rules and integrations. Everything here belongs to this workspace only; API keys are stored encrypted." : "Business details and calling rules. Everything here belongs to this workspace only."} />
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="space-y-5">
           <Card>
@@ -67,14 +69,24 @@ export default async function SettingsPage() {
                 <Field label="Calling hours end"><input name="callingEnd" type="time" defaultValue={s.callingEnd} className="input" /></Field>
                 <Field label="Max attempts per contact"><input name="maxAttempts" type="number" min={1} max={10} defaultValue={s.maxAttempts} className="input" /></Field>
                 <Field label="Retry gap (minutes)" hint="After no answer / busy / voicemail"><input name="retryGapMinutes" type="number" min={15} defaultValue={s.retryGapMinutes} className="input" /></Field>
-                <Field label="Calls at the same time" hint="Your provider's line limit"><input name="maxConcurrent" type="number" min={1} max={200} defaultValue={s.maxConcurrent} className="input" /></Field>
-                <Field label="Monthly budget (USD)" hint="Dialer pauses at this"><input name="monthlyBudgetUsd" type="number" min={0} defaultValue={s.monthlyBudgetUsd} className="input" /></Field>
+                <Field label="Calls at the same time" hint={platform ? "Your provider's line limit" : "How many outbound calls run at once"}><input name="maxConcurrent" type="number" min={1} max={200} defaultValue={s.maxConcurrent} className="input" /></Field>
+                {platform && <Field label="Monthly budget (USD)" hint="Dialer pauses at this"><input name="monthlyBudgetUsd" type="number" min={0} defaultValue={s.monthlyBudgetUsd} className="input" /></Field>}
               </div>
               <label className="mt-4 flex items-start gap-2 text-sm font-semibold"><input type="checkbox" name="outboundEnabled" defaultChecked={s.outboundEnabled} className="mt-0.5" /> Automatic outbound calling is on</label>
             </ActionForm>
           </Card>
 
-          {isAdmin && (
+          {!platform && (
+            <Card>
+              <CardHeader title="Calling minutes" sub="Prepaid wallet · pay only for the minutes your agents talk" icon={Wallet} />
+              <p className="text-sm text-ink-2">
+                No API keys or provider accounts are needed: phone lines, voices and AI are included and managed by our team. Every call is charged per minute from your wallet.
+              </p>
+              {isAdmin && <Link href="/app/billing" className="btn btn-sm mt-4">Open wallet &amp; billing</Link>}
+            </Card>
+          )}
+
+          {isAdmin && platform && (
             <Card>
               <CardHeader title="Integrations" sub="Your own Vapi, Twilio and Dograh accounts. Secret fields are write-only." icon={KeyRound}>
                 <Link href="/app/connections" className="btn btn-ghost btn-sm">All API keys →</Link>
@@ -122,7 +134,7 @@ export default async function SettingsPage() {
         </div>
 
         <div className="space-y-5">
-          <Card>
+          {platform && <Card>
             <CardHeader title="Provider health" sub="Default agent · credits run out → 6 h rest · bad key → 30 min · outage → 5 min" icon={Shuffle} />
             <ul className="space-y-3 text-sm">
               {PROVIDERS.map((p) => {
@@ -141,8 +153,8 @@ export default async function SettingsPage() {
                 );
               })}
             </ul>
-          </Card>
-          {isAdmin && (
+          </Card>}
+          {isAdmin && platform && (
             <Card>
               <CardHeader title="Your webhook URLs" sub="Unique to this workspace" icon={Link2} />
               <ul className="space-y-2 text-xs">

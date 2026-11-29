@@ -1,6 +1,8 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useFormAction as useActionState } from "@/lib/use-form-action";
+
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { signup } from "../actions";
 

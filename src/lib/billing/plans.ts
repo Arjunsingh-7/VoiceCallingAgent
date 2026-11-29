@@ -74,14 +74,23 @@ export type BillingState = {
   trialEndsAt: Date | null;
   currentPeriodEnd: Date | null;
   usePlatformKeys?: boolean;
+  /** Prepaid wallet (paise). When given, the workspace is on the wallet model: it may call while it has money. */
+  walletPaise?: number;
+  creditLimitPaise?: number;
+  /** Below this the owner is reminded to recharge (paise). */
+  lowBalancePaise?: number;
+  /** Price of one billing step (paise): the least money a call needs. */
+  minCallPaise?: number;
 };
 
 export type Entitlement = {
   /** May use the product: trial running, paid and current, grace period, or the platform owner's workspace. */
   active: boolean;
+  /** May place / take calls now (wallet model: the balance covers a billing step). Defaults to `active`. */
+  canCall?: boolean;
   plan: PlanId;
   limits: Limits;
-  state: "trial" | "active" | "grace" | "expired" | "canceled" | "complimentary";
+  state: "trial" | "active" | "grace" | "expired" | "canceled" | "complimentary" | "wallet" | "empty";
   daysLeft: number | null;
   message: string | null;
 };
@@ -91,6 +100,17 @@ const LOCKED: Limits = { agents: 0, users: 0, integrations: false, intelligence:
 export function entitlement(b: BillingState, now = new Date()): Entitlement {
   const days = (d: Date | null) => (d ? Math.max(0, Math.ceil((d.getTime() - now.getTime()) / 86_400_000)) : null);
   if (b.usePlatformKeys) return { active: true, plan: "pro", limits: PLANS.pro.limits, state: "complimentary", daysLeft: null, message: null };
+  if (b.walletPaise !== undefined) {
+    // Wallet model: every feature is included; calls are paid per minute from the balance.
+    const spendable = b.walletPaise + Math.max(0, b.creditLimitPaise ?? 0);
+    const rupees = (p: number) => `₹${(p / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+    if (spendable < Math.max(1, b.minCallPaise ?? 1)) {
+      // The workspace keeps every feature (data, exports, settings); only calls stop until it recharges.
+      return { active: true, canCall: false, plan: "pro", limits: PLANS.pro.limits, state: "empty", daysLeft: null, message: `Your wallet balance is ${rupees(b.walletPaise)}. Recharge your wallet to start calling again.` };
+    }
+    const low = b.lowBalancePaise !== undefined && b.walletPaise < b.lowBalancePaise;
+    return { active: true, canCall: true, plan: "pro", limits: PLANS.pro.limits, state: "wallet", daysLeft: null, message: low ? `Low wallet balance: ${rupees(b.walletPaise)}. Recharge to keep your agents calling.` : null };
+  }
   const paid = (PLANS as Record<string, Plan | undefined>)[b.plan];
   if (paid && (b.subscriptionStatus === "active" || b.subscriptionStatus === "canceled") && (!b.currentPeriodEnd || b.currentPeriodEnd > now)) {
     const ending = b.subscriptionStatus === "canceled";

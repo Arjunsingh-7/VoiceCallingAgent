@@ -126,7 +126,7 @@ export async function assignAgentsAction(_p: BuilderState, fd: FormData): Promis
     await updateQuestionnaire(org, user.id, id, { agentIds });
     refresh(id);
     revalidatePath("/app/agents");
-    return done(agentIds.length ? `Assigned to ${agentIds.length} agent${agentIds.length === 1 ? "" : "s"}. Press “Connect / update Vapi” on the Agents page so the live assistants ask these questions.` : "No agent uses this questionnaire now.");
+    return done(agentIds.length ? `Assigned to ${agentIds.length} agent${agentIds.length === 1 ? "" : "s"}. Update your live agents on the Agents page (Activate / Connect) so they ask these questions.` : "No agent uses this questionnaire now.");
   } catch (e) {
     return failed(e);
   }

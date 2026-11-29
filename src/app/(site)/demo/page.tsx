@@ -30,7 +30,7 @@ export default async function DemoPage() {
       greeting: greeting(id, "en"),
       greetingHi: greeting(id, "hi"),
       suggestions: p.suggestions,
-      live: live ? { assistantId: live.assistantId } : null,
+      live: live ? { available: true as const } : null,
     };
   });
   const site = siteUrl();
@@ -61,7 +61,7 @@ export default async function DemoPage() {
           intro="Pick an industry, tap the microphone and speak — or type. The agent answers from its business FAQ, books a visit by asking the right questions, and switches to Hindi when you do."
         />
         <div className="mx-auto max-w-6xl px-4 pb-4 sm:px-6">
-          <DemoBot agents={agents} publicKey={voice.publicKey} />
+          <DemoBot agents={agents} />
           <p className="mt-4 text-center text-xs text-muted">
             Example businesses for the demo. Nothing you say here is stored. Voice input uses your browser&apos;s speech recognition; spoken replies use your device&apos;s voices.
           </p>
@@ -77,7 +77,7 @@ export default async function DemoPage() {
           />
         </Section>
         <Related keys={["features", "inbound", "outbound"]} />
-        <Cta title="Put this agent on your own phone number" body="Create a workspace, choose your industry agents, upload your FAQ and connect Vapi and Twilio. Each agent gets its own number." />
+        <Cta title="Put this agent on your own phone number" body="Create a workspace, choose your industry agents, upload your FAQ and recharge your wallet. Each agent gets its own number — no API keys, no setup." />
       </main>
       <SiteFooter />
     </>

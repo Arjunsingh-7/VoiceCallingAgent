@@ -1,7 +1,9 @@
 "use client";
 
+import { useFormAction as useActionState } from "@/lib/use-form-action";
+
 import Link from "next/link";
-import { useActionState } from "react";
+
 import { resetPassword } from "../actions";
 
 export function ResetForm({ token }: { token: string }) {

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/PortalLink";
 import { requireUser } from "@/lib/auth/guard";
 import { formatPhone } from "@/lib/phone";
 import { TEAM } from "@/lib/roles";

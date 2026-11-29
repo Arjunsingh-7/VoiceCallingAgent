@@ -1,18 +1,18 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { buildQuickAssistant, type QuickInputValue } from "./actions";
+import { startTestCall, type QuickInputValue } from "./actions";
 import { TestCall } from "./TestCall";
 
 type Option = { id: string; label: string };
 
 /**
  * Quick test without an agent: write a greeting and instructions, pick a language, voice and model, and talk
- * to it live in the browser. Nothing is saved and no tools run.
+ * to it live in the browser. No tools run; the call (transcript + recording) is saved as a browser test.
  */
 export function QuickTest({
-  publicKey, businessName, languages, voices, models,
-}: { publicKey: string; businessName: string; languages: Option[]; voices: { group: string; options: Option[] }[]; models: string[] }) {
+  businessName, languages, voices, models,
+}: { businessName: string; languages: Option[]; voices: { group: string; options: Option[] }[]; models: string[] }) {
   const [form, setForm] = useState<QuickInputValue>({
     agentName: "Asha",
     greeting: `Hello, thank you for calling ${businessName}. This is Asha — how can I help you today?`,
@@ -20,7 +20,7 @@ export function QuickTest({
       "You are a friendly front-desk assistant. Find out what the caller needs, answer briefly, and offer to book an appointment or a callback. Keep every reply to one or two short sentences.",
     language: "multi",
     voice: voices[0]?.options[0]?.id ?? "vapi:Naina",
-    llmModel: (models[0] ?? "gpt-4o-mini") as QuickInputValue["llmModel"],
+    llmModel: (models[0] ?? "gpt-4.1-mini") as QuickInputValue["llmModel"],
     knowledge: "",
   });
   const latest = useRef(form);
@@ -51,12 +51,14 @@ export function QuickTest({
               ))}
             </select>
           </label>
+{models.length > 1 && (
           <label className="block">
             <span className="text-xs font-medium text-muted">AI model</span>
             <select value={form.llmModel} onChange={(e) => set("llmModel", e.target.value as QuickInputValue["llmModel"])} className="input mt-1 h-10">
               {models.map((m) => <option key={m} value={m}>{m}</option>)}
             </select>
           </label>
+          )}
           <label className="block sm:col-span-2 xl:col-span-4">
             <span className="text-xs font-medium text-muted">First sentence (greeting)</span>
             <input value={form.greeting} onChange={(e) => set("greeting", e.target.value)} maxLength={400} className="input mt-1 h-10" />
@@ -75,11 +77,9 @@ export function QuickTest({
         <p className="mt-2 text-xs text-muted">Changes apply the next time you press “Start live test”. Hindi and Hinglish work with Naina, Sagar and the Swara / Madhur voices.</p>
       </div>
       <TestCall
-        publicKey={publicKey}
-        prepare={() => buildQuickAssistant(latest.current)}
-        variables={{ businessName, agentName: form.agentName, customerName: "", company: "", city: "", notes: "" }}
+        start={() => startTestCall({ quick: latest.current })}
         title={`${form.agentName || "Test agent"} · quick test`}
-        badge="Quick test · not saved"
+        badge="Quick test · saved as test"
       />
     </div>
   );

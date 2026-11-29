@@ -1,6 +1,8 @@
 "use client";
 
-import { useActionState, useRef, useState, useTransition } from "react";
+import { useFormAction as useActionState } from "@/lib/use-form-action";
+
+import { useRef, useState, useTransition } from "react";
 import { CircleCheck, FileUp } from "lucide-react";
 import { KNOWLEDGE_ACCEPT } from "@/lib/knowledge/formats";
 import { uploadKnowledge, uploadKnowledgePages, type ActionState } from "../actions";

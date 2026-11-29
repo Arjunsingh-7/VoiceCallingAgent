@@ -1,12 +1,14 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { Check, CircleCheck, Loader2, Pause, Play, Sparkles } from "lucide-react";
+import { useFormAction as useActionState } from "@/lib/use-form-action";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "@/components/PortalLink";
+import { Check, CircleCheck, Pause, Play, Sparkles } from "lucide-react";
 import type Vapi from "@vapi-ai/web";
-import { buildVoice, type AgentSettings } from "@/lib/agent-config";
+import type { AgentSettings } from "@/lib/agent-config";
 import { cn } from "@/lib/util";
-import { sarvamSample, saveVoice } from "./actions";
+import { sarvamSample, saveVoice, startVoiceSample } from "./actions";
 
 export type VoiceCard = { provider: string; voiceId: string; name: string; accent: string; gender: string; recommended: boolean };
 type Model = { id: string; label: string };
@@ -14,11 +16,10 @@ type Current = { provider: string; voiceId: string; voiceModel: string | null };
 
 const SAMPLE_SECONDS = 8;
 
-/** The sample line in the agent's language, using the selected voice's own name when available. */
-function sampleLine(s: AgentSettings, voiceName?: string) {
-  const name = voiceName?.trim() || s.agentName;
-  if (s.language === "en") return `Hi, thanks for calling ${s.businessName}, this is ${name}. How can I help you today?`;
-  return `नमस्ते! ${s.businessName} में आपका स्वागत है, मेरा नाम ${name} है। बताइए, आज मैं आपकी क्या मदद करूँ?`;
+/** The sample line in the agent's language (gender-neutral Hindi, so it fits every voice). */
+function sampleLine(s: AgentSettings) {
+  if (s.language === "en") return `Hi, thanks for calling ${s.businessName}, this is ${s.agentName}. How can I help you today?`;
+  return `नमस्ते! ${s.businessName} में आपका स्वागत है, मेरा नाम ${s.agentName} है। बताइए, आज मैं आपकी क्या मदद करूँ?`;
 }
 
 /** Decorative waveform: muted bars, lime when this voice is selected or playing. */
@@ -34,10 +35,14 @@ function Wave({ active }: { active: boolean }) {
 }
 
 export function VoiceStudio({
-  agentId, agentName, settings, current, publicKey, vapiVoices, azureVoices, elevenModels, cartesiaModels,
+  agentId, agentName, settings, current, voiceReady, platform = false, vapiVoices, azureVoices, elevenModels, cartesiaModels,
   sarvamSpeakers = [], sarvamModels = [], sarvamReady = false,
 }: {
-  agentId: number; agentName: string; settings: AgentSettings; current: Current; publicKey: string | null;
+  agentId: number; agentName: string; settings: AgentSettings; current: Current;
+  /** The platform's voice service is set up (samples can play). */
+  voiceReady: boolean;
+  /** The platform owner sees every voice engine; customers only the curated voices. */
+  platform?: boolean;
   vapiVoices: VoiceCard[]; azureVoices: VoiceCard[]; elevenModels: Model[]; cartesiaModels: Model[];
   sarvamSpeakers?: Model[]; sarvamModels?: Model[]; sarvamReady?: boolean;
 }) {
@@ -45,9 +50,7 @@ export function VoiceStudio({
   const audio = useRef<HTMLAudioElement | null>(null);
   const [sarvamModel, setSarvamModel] = useState(current.provider === "sarvam" && current.voiceModel && sarvamModels.some((m) => m.id === current.voiceModel) ? current.voiceModel : sarvamModels[0]?.id ?? "");
   const timer = useRef<number | null>(null);
-  const vapiMod = useRef<typeof import("@vapi-ai/web") | null>(null);
   const [playing, setPlaying] = useState<string | null>(null);
-  const [connecting, setConnecting] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState("");
   const [state, save, saving] = useActionState(saveVoice, undefined);
@@ -64,55 +67,47 @@ export function VoiceStudio({
     audio.current = null;
     if (a) { a.pause(); a.src = ""; }
     setPlaying(null);
-    setConnecting(null);
     setProgress(0);
   };
-  useEffect(() => {
-    if (publicKey) void import("@vapi-ai/web").then((m) => { vapiMod.current = m; }).catch(() => {});
-    return () => stopAll();
-  }, [publicKey]);
+  useEffect(() => () => stopAll(), []);
 
-  /** A real sample: a short Vapi web call with an inline assistant that only says its first line. */
-  async function play(key: string, voice: { provider: string; voiceId: string; voiceModel?: string | null; name?: string }) {
+  /** A real sample: a short call the server creates (an assistant that only says its first line); we only listen. */
+  async function play(key: string, voice: { provider: string; voiceId: string; voiceModel?: string | null }) {
     if (playing === key) return stopAll();
     stopAll();
     setError("");
-    if (!publicKey) return setError("Save your Vapi public key on the Connections page to play samples.");
+    if (!voiceReady) return setError(platform ? "Save the Vapi private key on the Connections page to play samples." : "Voice samples will be available once your calling line is set up.");
     if (!voice.voiceId) return setError("Enter the voice id first.");
     setPlaying(key);
-    setConnecting(key);
     try {
-      const { default: VapiClient } = vapiMod.current ?? (await import("@vapi-ai/web"));
-      const v = new VapiClient(publicKey, undefined, { avoidEval: true });
+      const made = await startVoiceSample({ agentId, provider: voice.provider, voiceId: voice.voiceId, voiceModel: voice.voiceModel ?? null });
+      if (made.error || !made.webCallUrl) {
+        setError(made.error ?? "The sample could not be played.");
+        return stopAll();
+      }
+      const { default: VapiClient } = await import("@vapi-ai/web");
+      // Listen-only: the call was created on the server; the browser joins with the microphone off.
+      const v = new VapiClient("server-created-call", undefined, { avoidEval: true }, { startAudioOff: true });
       vapi.current = v;
       let spoke = false;
       v.on("call-start", () => {
-        if (vapi.current !== v) return;
-        setConnecting(null);
         v.setMuted(true);
         const started = Date.now();
         timer.current = window.setInterval(() => setProgress(Math.min(100, ((Date.now() - started) / (SAMPLE_SECONDS * 1000)) * 100)), 120);
       });
-      v.on("speech-start", () => { spoke = true; setConnecting(null); });
+      v.on("speech-start", () => { spoke = true; });
       v.on("speech-end", () => { if (spoke && vapi.current === v) stopAll(); });
       v.on("call-end", () => { if (vapi.current === v) stopAll(); });
       v.on("error", (e: unknown) => {
         const msg = (e as { error?: { message?: string }; message?: string })?.error?.message ?? (e as { message?: string })?.message;
-        setError(typeof msg === "string" ? `Could not play the sample: ${msg}` : "Could not play the sample. Check the voice id and your Vapi public key.");
+        setError(platform && typeof msg === "string" ? `Could not play the sample: ${msg}` : "The sample could not be played right now. Please try again.");
         if (vapi.current === v) stopAll();
       });
-      const assistant = {
-        firstMessage: sampleLine(settings, voice.name),
-        firstMessageMode: "assistant-speaks-first",
-        model: { provider: "openai", model: "gpt-4o-mini", messages: [{ role: "system", content: "Say only your first message." }] },
-        voice: buildVoice({ ...settings, voiceProvider: voice.provider, voiceId: voice.voiceId, voiceModel: voice.voiceModel ?? null }),
-        maxDurationSeconds: 20,
-      };
-      await v.start(assistant as unknown as Parameters<Vapi["start"]>[0]);
+      await v.reconnect({ webCallUrl: made.webCallUrl, id: made.id });
       // Safety stop if the provider never reports the end of speech.
       window.setTimeout(() => { if (vapi.current === v) stopAll(); }, 20_000);
     } catch (e) {
-      setError(e instanceof Error ? `Could not play the sample: ${e.message}` : "Could not play the sample.");
+      setError(platform && e instanceof Error ? `Could not play the sample: ${e.message}` : "The sample could not be played right now. Please try again.");
       stopAll();
     }
   }
@@ -124,14 +119,15 @@ export function VoiceStudio({
     setError("");
     if (!sarvamReady) return setError("Save your Sarvam key on the Connections page to play Sarvam voices.");
     setPlaying(key);
-    setConnecting(key);
     const r = await sarvamSample({ agentId, speaker, model: sarvamModel });
-    setConnecting(null);
     if (!r.wav) {
       setError(r.error ?? "Could not play the sample.");
       return stopAll();
     }
-    const a = new Audio(`data:audio/wav;base64,${r.wav}`);
+    const bytes = Uint8Array.from(atob(r.wav), (c) => c.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+    const a = new Audio(url);
+    a.addEventListener("emptied", () => URL.revokeObjectURL(url), { once: true });
     audio.current = a;
     const started = Date.now();
     timer.current = window.setInterval(() => {
@@ -158,15 +154,15 @@ export function VoiceStudio({
       </form>
     );
 
-  const playButton = ({ k, voice, label }: { k: string; voice: { provider: string; voiceId: string; voiceModel?: string | null; name?: string }; label: string }) => (
+  const playButton = ({ k, voice, label }: { k: string; voice: { provider: string; voiceId: string; voiceModel?: string | null }; label: string }) => (
     <button
       type="button"
-      onClick={() => void play(k, { ...voice, name: voice.name ?? label })}
-      disabled={!publicKey}
+      onClick={() => void play(k, voice)}
+      disabled={!voiceReady}
       aria-label={playing === k ? `Stop ${label}` : `Play a sample of ${label}`}
       className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-primary text-on-primary transition-colors hover:bg-primary-strong disabled:opacity-40"
     >
-      {connecting === k ? <Loader2 size={18} className="animate-spin" /> : playing === k ? <Pause size={18} /> : <Play size={18} className="translate-x-px" />}
+      {playing === k ? <Pause size={18} /> : <Play size={18} className="translate-x-px" />}
     </button>
   );
 
@@ -204,7 +200,7 @@ export function VoiceStudio({
         <p className="text-sm text-ink-2">
           Choosing a voice for <b className="text-ink">{agentName}</b>. Sample line: <span className="text-muted">“{sampleLine(settings)}”</span>
         </p>
-        {!publicKey && <p className="text-xs font-semibold text-warning">Save your Vapi public key on the Connections page to play samples.</p>}
+        {!voiceReady && <p className="text-xs font-semibold text-warning">{platform ? "Save the Vapi private key on the Connections page to play samples." : "Voice samples will be available once your calling line is set up."}</p>}
       </div>
       {(error || state?.error || state?.ok) && (
         <p role={state?.ok && !error && !state?.error ? "status" : "alert"} className={cn("flex items-start gap-2 rounded-xl px-4 py-3 text-sm", error || state?.error ? "bg-failed/12 text-failed" : "bg-mint-50 text-primary-strong")}>
@@ -214,11 +210,11 @@ export function VoiceStudio({
       )}
 
       <section>
-        <h2 className="text-xl font-semibold text-ink">Natural voices <span className="text-sm font-normal text-muted">· most human, no extra account</span></h2>
+        <h2 className="text-xl font-semibold text-ink">Natural voices <span className="text-sm font-normal text-muted">· most human, recommended</span></h2>
         <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">{vapiVoices.map(card)}</ul>
       </section>
 
-      <section>
+      {platform && <section>
         <h2 className="text-xl font-semibold text-ink">Premium voice libraries</h2>
         <p className="mt-1 text-sm text-muted">Pick an Indian / Hindi voice in the provider&apos;s library, copy its id and paste it here.</p>
         <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -252,9 +248,9 @@ export function VoiceStudio({
             );
           })}
         </div>
-      </section>
+      </section>}
 
-      {sarvamSpeakers.length > 0 && (
+      {platform && sarvamSpeakers.length > 0 && (
         <section>
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
@@ -303,7 +299,8 @@ export function VoiceStudio({
       )}
 
       <section>
-        <h2 className="text-xl font-semibold text-ink">Standard voices <span className="text-sm font-normal text-muted">· very clear, less natural</span></h2>
+        <h2 className="text-xl font-semibold text-ink">Studio voices <span className="text-sm font-normal text-muted">· very clear, speed adjustable</span></h2>
+        {!platform && <p className="mt-1 text-sm text-muted">Need a special voice, accent or language? Our team can add a custom voice for your workspace.</p>}
         <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">{azureVoices.map(card)}</ul>
       </section>
     </div>

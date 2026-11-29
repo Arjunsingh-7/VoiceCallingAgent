@@ -1,6 +1,8 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useFormAction as useActionState } from "@/lib/use-form-action";
+
+import { useState } from "react";
 import { ArrowRight, Check } from "lucide-react";
 import { industryIcon } from "@/components/industry-icons";
 import { cn } from "@/lib/util";

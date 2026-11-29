@@ -7,6 +7,8 @@ import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { audit } from "@/lib/audit";
 import { requireUser } from "@/lib/auth/guard";
+import { isPlatformAdmin, requirePlatformAdmin } from "@/lib/auth/platform";
+import { customerMessage, customerSyncLog } from "@/lib/white-label";
 import { hashPassword, passwordProblem, verifyPassword } from "@/lib/auth/password";
 import { SESSION_COOKIE, sessionCookieOptions, signSession } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
@@ -23,6 +25,7 @@ import { syncVapi } from "@/lib/vapi-sync";
 import { after } from "next/server";
 import { orgEntitlement, requireEntitlement } from "@/lib/billing/entitlement";
 import { withinLimit } from "@/lib/billing/plans";
+import { logOps } from "@/lib/ops";
 
 export type ActionState = { ok?: string; error?: string; at?: number } | undefined;
 
@@ -202,7 +205,7 @@ export async function deleteContact(fd: FormData) {
   redirect("/app/contacts");
 }
 
-/** "Call now": dials this contact straight away through Vapi (Do-Not-Call still applies). */
+/** "Call now": dials this contact straight away (Do-Not-Call still applies). */
 export async function callNow(_p: ActionState, fd: FormData): Promise<ActionState> {
   const user = await requireUser(TEAM);
   const id = idOf(fd);
@@ -212,12 +215,13 @@ export async function callNow(_p: ActionState, fd: FormData): Promise<ActionStat
     const r = await dialContact((await loadOrg(user.orgId))!, id, { manual: true, agentId });
     via = `${r.provider === "dograh" ? "Dograh" : "Vapi"}${r.failedOver ? " (the first provider failed, so the backup took over)" : ""}`;
   } catch (e) {
-    return fail(e instanceof Error ? e.message : "Could not start the call.");
+    const msg = e instanceof Error ? e.message : "Could not start the call.";
+    return fail((await isPlatformAdmin(user)) ? msg : customerMessage(msg, "The call could not be placed right now. Please try again in a minute or contact support."));
   }
   await audit(user.orgId, user.id, "contact.call_now", "Contact", id, { via });
   revalidatePath("/app/calls");
   revalidatePath(`/app/contacts/${id}`);
-  return ok(`Calling via ${via}… the phone rings in a few seconds.`);
+  return ok((await isPlatformAdmin(user)) ? `Calling via ${via}… the phone rings in a few seconds.` : "Calling… the phone rings in a few seconds.");
 }
 
 // --- Campaign / dialer --------------------------------------------------------------
@@ -227,7 +231,7 @@ export async function runDialerNow(): Promise<ActionState> {
   const r = await runDialer((await loadOrg(user.orgId))!);
   await audit(user.orgId, user.id, "dialer.run", undefined, undefined, { placed: r.placed, failed: r.failed });
   revalidatePath("/app/campaigns");
-  if (!r.status.ready) return fail(r.status.reasons.join(" "));
+  if (!r.status.ready) return fail((await safeReasons(user, r.status.reasons)).join(" "));
   if (!r.status.free) return ok("All lines are busy, the next round starts when a call ends.");
   return ok(r.placed || r.failed ? `Placed ${r.placed} call${r.placed === 1 ? "" : "s"}${r.failed ? `, ${r.failed} failed (see Calls)` : ""}.` : "No contacts are due right now.");
 }
@@ -236,7 +240,13 @@ export async function runDialerNow(): Promise<ActionState> {
 export async function dialerPulse(): Promise<{ placed: number; ready: boolean; reasons: string[] }> {
   const user = await requireUser(MANAGERS);
   const r = await runDialer((await loadOrg(user.orgId))!);
-  return { placed: r.placed, ready: r.status.ready, reasons: r.status.reasons };
+  return { placed: r.placed, ready: r.status.ready, reasons: await safeReasons(user, r.status.reasons) };
+}
+
+/** Dialer reasons for a customer: anything naming a provider becomes one generic line. */
+async function safeReasons(user: { orgId: number; role: string }, reasons: string[]) {
+  if (await isPlatformAdmin(user)) return reasons;
+  return [...new Set(reasons.map((r) => customerMessage(r, "The calling line is not ready yet. Our team has been notified; please contact support if this continues.")))];
 }
 
 export async function setOutbound(fd: FormData) {
@@ -414,7 +424,7 @@ export async function saveBusiness(_p: ActionState, fd: FormData): Promise<Actio
   await audit(user.orgId, user.id, "settings.business");
   revalidatePath("/app/settings");
   revalidatePath("/app", "layout");
-  return ok("Business details saved. Press “Connect / update Vapi” on the Agents page to send the new name to your assistants.");
+  return ok("Business details saved. Press “Activate / update all agents” on the Agents page to send the new name to your live agents.");
 }
 
 const RulesInput = z.object({
@@ -428,6 +438,8 @@ const RulesInput = z.object({
 
 export async function saveCallingRules(_p: ActionState, fd: FormData): Promise<ActionState> {
   const user = await requireUser(MANAGERS);
+  // The provider-spend budget (USD) is a platform setting: customers spend from their prepaid wallet.
+  if (!fd.has("monthlyBudgetUsd") || !(await isPlatformAdmin(user))) fd.set("monthlyBudgetUsd", String((await getSettings(user.orgId)).monthlyBudgetUsd));
   const parsed = parse(RulesInput, fd);
   if (!parsed.success) return fail(issues(parsed.error));
   await user.db.settings.update({ where: { organizationId: user.orgId }, data: { ...parsed.data, outboundEnabled: fd.get("outboundEnabled") === "on" } });
@@ -456,7 +468,8 @@ const IntegrationsInput = z.object({
  * "-" removes it. Keys are encrypted before they are stored and never sent back to the browser.
  */
 export async function saveIntegrations(_p: ActionState, fd: FormData): Promise<ActionState> {
-  const user = await requireUser(ADMINS);
+  // Provider keys belong to the platform (white-label): only the platform owner saves them.
+  const user = await requirePlatformAdmin();
   const parsed = parse(IntegrationsInput, fd);
   if (!parsed.success) return fail(issues(parsed.error));
   const d = parsed.data;
@@ -496,15 +509,22 @@ export async function connectVapi(): Promise<SyncState> {
     await audit(user.orgId, user.id, "vapi.sync");
     revalidatePath("/app/settings");
     revalidatePath("/app/agents");
+    if (!(await isPlatformAdmin(user))) return { ok: "Your agents are live.", log: customerSyncLog(log), at: Date.now() };
     return { ok: "Vapi is connected.", log, at: Date.now() };
   } catch (e) {
-    return { error: e instanceof Error ? e.message : "Could not connect Vapi.", at: Date.now() };
+    const msg = e instanceof Error ? e.message : "Could not connect Vapi.";
+    if (!(await isPlatformAdmin(user))) {
+      console.warn("[agents activate]", user.orgId, msg);
+      await logOps("sync", msg, { orgId: user.orgId });
+      return { error: customerMessage(msg, "Your agents could not be activated right now. Please try again in a minute or contact support."), at: Date.now() };
+    }
+    return { error: msg, at: Date.now() };
   }
 }
 
 /** New webhook secret (old one stops working at once): use after a leak, then press Connect again. */
 export async function rotateWebhookSecret() {
-  const user = await requireUser(ADMINS);
+  const user = await requirePlatformAdmin();
   await user.db.settings.update({ where: { organizationId: user.orgId }, data: { webhookSecretEnc: encrypt(randomToken(32)) } });
   await audit(user.orgId, user.id, "settings.webhook_secret_rotated");
   revalidatePath("/app/settings");
@@ -512,7 +532,7 @@ export async function rotateWebhookSecret() {
 
 /** "Use again": end a provider's rest early (after adding credits / fixing the key). */
 export async function useProviderAgain(fd: FormData) {
-  const user = await requireUser(MANAGERS);
+  const user = await requirePlatformAdmin();
   const p = str(fd, "provider");
   if (p !== "vapi" && p !== "dograh") return;
   await clearRest((await loadOrg(user.orgId))!, p);

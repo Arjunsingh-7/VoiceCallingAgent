@@ -1,6 +1,7 @@
 import "server-only";
 import { applySubscription, orgById, orgBySubscription, type BillingOrg } from "./apply";
 import { planFromProviderId } from "./provider-config";
+import { creditFromPayment } from "./razorpay-orders";
 import { retrieveStripeSubscription } from "./stripe";
 import {
   razorpayEventUpdate, razorpayNote, stripeCustomerId, stripePriceId, stripeStatusUpdate,
@@ -26,12 +27,24 @@ type RazorpayWebhook = {
   event?: string;
   payload?: {
     subscription?: { entity?: RazorpaySubscription };
-    payment?: { entity?: { id?: string; subscription_id?: string; notes?: Record<string, string> | unknown[] } };
+    payment?: { entity?: { id?: string; subscription_id?: string; invoice_id?: string; order_id?: string; notes?: Record<string, string> | unknown[] } };
+    order?: { entity?: { id?: string } };
   };
 };
 
+/** Wallet recharges (one-time order payments) — subscription payments carry a subscription / invoice id. */
+const WALLET_EVENTS = new Set(["order.paid", "payment.captured"]);
+
 export async function handleRazorpayEvent(body: RazorpayWebhook): Promise<{ orgId: number | null; result: string }> {
   const event = String(body.event ?? "");
+  const pay = body.payload?.payment?.entity;
+  if (WALLET_EVENTS.has(event) && pay?.id && !pay.subscription_id && !pay.invoice_id) {
+    // Everything is re-read from Razorpay (payment status, order notes): the event only says which payment.
+    const out = await creditFromPayment(pay.id, pay.order_id ?? body.payload?.order?.entity?.id ?? null);
+    if (out.status === "credited" || out.status === "duplicate") return { orgId: out.orgId, result: `${event} → wallet ${out.status} ${out.creditPaise} paise` };
+    if (out.status === "pending") return { orgId: null, result: `${event} → payment not captured yet` };
+    return { orgId: null, result: `ignored: ${"reason" in out ? out.reason : out.status}` };
+  }
   const sub = body.payload?.subscription?.entity ?? null;
   const payment = body.payload?.payment?.entity ?? null;
   const subId = sub?.id ?? payment?.subscription_id ?? null;

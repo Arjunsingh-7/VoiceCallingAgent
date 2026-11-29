@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Download, Pause, Play } from "lucide-react";
+import { Download, Pause, Play, RotateCw } from "lucide-react";
 import type WaveSurfer from "wavesurfer.js";
 
 /** Waveform colours come from the portal theme tokens (canvas drawing cannot use CSS variables directly). */
@@ -16,7 +16,7 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 /**
  * Call recording with a waveform (Wavesurfer.js). The audio comes through this site's own
  * /api/recordings/<id> proxy: the page may only connect to itself (CSP), and only this workspace's
- * calls are served.
+ * calls are served. It is fetched once; the same file feeds the waveform and the Download button.
  */
 export function RecordingPlayer({ callId }: { callId: number }) {
   const box = useRef<HTMLDivElement>(null);
@@ -26,18 +26,38 @@ export function RecordingPlayer({ callId }: { callId: number }) {
   const [time, setTime] = useState(0);
   const [length, setLength] = useState(0);
   const [error, setError] = useState("");
+  const [file, setFile] = useState<{ url: string; name: string } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const src = `/api/recordings/${callId}`;
 
   useEffect(() => {
     let alive = true;
     let instance: WaveSurfer | null = null;
+    let blobUrl = "";
     let offTheme = () => {};
+    setReady(false);
+    setError("");
     (async () => {
+      let blob: Blob;
+      try {
+        const res = await fetch(src, { cache: "no-store" });
+        if (!res.ok) {
+          if (alive) setError(res.status === 404 ? "No recording is available for this call." : res.status === 401 ? "Sign in again to play the recording." : "The recording could not be loaded from the provider. Try again in a minute.");
+          return;
+        }
+        blob = await res.blob();
+      } catch {
+        if (alive) setError("The recording could not be loaded. Check your connection and try again.");
+        return;
+      }
+      if (!alive || !box.current) return;
+      blobUrl = URL.createObjectURL(blob);
+      const ext = blob.type.includes("mpeg") ? "mp3" : blob.type.includes("ogg") ? "ogg" : blob.type.includes("webm") ? "webm" : "wav";
+      setFile({ url: blobUrl, name: `call-${callId}.${ext}` });
       const { default: WaveSurferLib } = await import("wavesurfer.js");
       if (!alive || !box.current) return;
       instance = WaveSurferLib.create({
         container: box.current,
-        url: src,
         height: 72,
         ...waveColors(box.current),
         cursorWidth: 2,
@@ -52,32 +72,23 @@ export function RecordingPlayer({ callId }: { callId: number }) {
       instance.on("play", () => setPlaying(true));
       instance.on("pause", () => setPlaying(false));
       instance.on("finish", () => setPlaying(false));
+      instance.on("error", () => setError("This browser could not play the recording. Use Download to open it in a player."));
       // Re-colour when the user switches between the dark and light portal themes.
       const onTheme = () => { if (box.current) instance?.setOptions(waveColors(box.current)); };
       window.addEventListener("mv-theme", onTheme);
       offTheme = () => window.removeEventListener("mv-theme", onTheme);
-      instance.on("error", async () => {
-        try {
-          const r = await fetch(src);
-          if (!r.ok) {
-            const j = (await r.json().catch(() => null)) as { upstreamStatus?: number; detail?: string } | null;
-            const extra = [j?.upstreamStatus ? `upstream ${j.upstreamStatus}` : "", j?.detail ?? ""].filter(Boolean).join(" · ");
-            setError(`The recording could not be loaded (HTTP ${r.status}${extra ? ` · ${extra}` : ""}). It may have expired at the provider.`);
-            return;
-          }
-        } catch {
-          // ignore probe error
-        }
-        setError("The recording waveform could not be rendered.");
-      });
+      // loadBlob decodes the bytes we already have (a fetch of the blob: URL would be blocked by connect-src).
+      await instance.loadBlob(blob).catch(() => undefined);
     })();
     return () => {
       alive = false;
       offTheme();
       instance?.destroy();
       ws.current = null;
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+      setFile(null);
     };
-  }, [src]);
+  }, [src, callId, attempt]);
 
   return (
     <div>
@@ -94,13 +105,19 @@ export function RecordingPlayer({ callId }: { callId: number }) {
         <div className="min-w-0 flex-1">
           <div ref={box} className="w-full" aria-label="Recording waveform" />
           {!ready && !error && <div aria-hidden className="h-[72px] animate-pulse rounded-lg bg-subtle" />}
+          {error && <div aria-hidden className="h-[72px] rounded-lg bg-subtle" />}
         </div>
       </div>
       <div className="mt-2 flex items-center justify-between text-xs text-muted">
         <span className="digits text-xs font-medium text-muted">{clock(time)} / {length ? clock(length) : "–:––"}</span>
-        <a href={src} download className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"><Download size={13} /> Download</a>
+        <a href={file?.url ?? `${src}?download=1`} download={file?.name ?? `call-${callId}.wav`} className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"><Download size={13} /> Download</a>
       </div>
-      {error && <p role="alert" className="mt-2 text-sm font-semibold text-failed">{error}</p>}
+      {error && (
+        <p role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-sm font-semibold text-failed">
+          {error}
+          <button type="button" onClick={() => setAttempt((n) => n + 1)} className="inline-flex items-center gap-1 text-primary hover:underline"><RotateCw size={13} /> Retry</button>
+        </p>
+      )}
     </div>
   );
 }

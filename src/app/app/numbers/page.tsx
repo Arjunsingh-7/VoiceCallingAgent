@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/PortalLink";
 import { ArrowUpRight, Hash, Phone, PhoneForwarded, PlugZap, RefreshCw, Trash2 } from "lucide-react";
 import { listAgents, splitList } from "@/lib/agents";
 import { requireUser } from "@/lib/auth/guard";
+import { isPlatformAdmin } from "@/lib/auth/platform";
 import { industryOf } from "@/lib/industries";
 import { formatPhone } from "@/lib/phone";
 import { MANAGERS } from "@/lib/roles";
@@ -21,6 +22,8 @@ export default async function NumbersPage() {
   const user = await requireUser();
   const db = user.db;
   const canManage = MANAGERS.includes(user.role);
+  // White-label: carriers, provider ids and number setup are only shown to the platform team.
+  const platform = await isPlatformAdmin(user);
   const agents = await listAgents(user, { includeInactive: true });
   const [rows, settings] = await Promise.all([listPhoneNumbers(user), getSettings(user.orgId)]);
   const ck = carrierKeys(settings);
@@ -45,7 +48,16 @@ export default async function NumbersPage() {
     <>
       <PageTitle eyebrow="Agents" title="Phone numbers" sub="Each number belongs to one agent: calls to it are answered by that agent, and that agent calls out from it." />
 
-      {canManage && (
+      {!platform && (
+        <Card className="mb-5">
+          <CardHeader title="Your phone numbers" sub="Set up and maintained by our team — no carrier account or keys needed" icon={Phone} />
+          <p className="text-sm text-ink-2">
+            Choose which agent answers each number below. Need another number (local, toll-free or another city)? Contact support and we will add it to your workspace.
+          </p>
+        </Card>
+      )}
+
+      {canManage && platform && (
         <Card className="mb-5">
           <CardHeader title="Add a phone number" sub="Twilio, Vonage, Telnyx, any SIP trunk (Plivo, Exotel, Tata Smartflo) or a free Vapi test number — connected through your Vapi account" icon={PlugZap} />
           <AddNumberForm agents={connectedAgents} keys={{ vonage: Boolean(ck.vonageApiKey && ck.vonageApiSecret), telnyx: Boolean(ck.telnyxApiKey) }} />
@@ -54,10 +66,10 @@ export default async function NumbersPage() {
 
       {rows.length > 0 && (
         <Card flush className="mb-5 overflow-hidden">
-          <div className="p-5 pb-0 sm:p-6 sm:pb-0"><CardHeader title="Connected carriers" sub={`${rows.length} number${rows.length === 1 ? "" : "s"} added here`} icon={PlugZap} /></div>
+          <div className="p-5 pb-0 sm:p-6 sm:pb-0"><CardHeader title={platform ? "Connected carriers" : "Assigned numbers"} sub={`${rows.length} number${rows.length === 1 ? "" : "s"}`} icon={PlugZap} /></div>
           <div className="overflow-x-auto">
             <table className="table">
-              <thead><tr><th>Number</th><th>Carrier</th><th>Agent</th><th>Status</th>{canManage && <th />}</tr></thead>
+              <thead><tr><th>Number</th>{platform && <th>Carrier</th>}<th>Agent</th><th>Status</th>{canManage && platform && <th />}</tr></thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id}>
@@ -65,11 +77,13 @@ export default async function NumbersPage() {
                       <span className="font-semibold text-ink">{r.number ? formatPhone(r.number) : "Assigning…"}</span>
                       {r.label && <span className="block text-xs text-muted">{r.label}</span>}
                     </td>
-                    <td className="whitespace-nowrap text-sm">
-                      {PROVIDER_NAME[r.provider as NumberProvider] ?? r.provider}
-                      {r.carrier && <span className="block text-xs text-muted">{CARRIER_NAME[r.carrier as SipCarrier] ?? r.carrier}</span>}
-                      {r.provider === "vapi" && <span className="block text-xs text-muted">inbound only</span>}
-                    </td>
+                    {platform && (
+                      <td className="whitespace-nowrap text-sm">
+                        {PROVIDER_NAME[r.provider as NumberProvider] ?? r.provider}
+                        {r.carrier && <span className="block text-xs text-muted">{CARRIER_NAME[r.carrier as SipCarrier] ?? r.carrier}</span>}
+                        {r.provider === "vapi" && <span className="block text-xs text-muted">inbound only</span>}
+                      </td>
+                    )}
                     <td>
                       {canManage && connectedAgents.some((a) => a.connected) ? (
                         <ActionForm action={assignNumber} inline submit="Move" pendingText="…" variant="btn-ghost">
@@ -82,9 +96,14 @@ export default async function NumbersPage() {
                     </td>
                     <td className="max-w-[18rem]">
                       {r.status === "active" ? <Badge tone="green" dot>live</Badge> : r.status === "error" ? <Badge tone="red" dot>error</Badge> : <Badge tone="amber" dot>pending</Badge>}
-                      {r.lastError && <span className="mt-1 block break-words text-xs text-rose-700">{r.lastError}</span>}
+                      {platform ? (
+                        r.lastError && <span className="mt-1 block break-words text-xs text-rose-700">{r.lastError}</span>
+                      ) : (
+                        r.status !== "active" && <span className="mt-1 block text-xs text-muted">Our team is setting this number up.</span>
+                      )}
+                      {!platform && r.provider === "vapi" && <span className="mt-1 block text-xs text-muted">Answers incoming calls only</span>}
                     </td>
-                    {canManage && (
+                    {canManage && platform && (
                       <td className="text-right">
                         <div className="inline-flex flex-wrap justify-end gap-2">
                           {r.status !== "active" && (
@@ -107,7 +126,7 @@ export default async function NumbersPage() {
       )}
 
       <Card flush className="overflow-hidden">
-        <div className="p-5 pb-0 sm:p-6 sm:pb-0"><CardHeader title="Agent Twilio numbers" sub={numbers.length ? `${numbers.length} number${numbers.length === 1 ? "" : "s"} on ${new Set(numbers.map((n) => n.agent.id)).size} agent(s)` : "No numbers yet"} icon={Phone} /></div>
+        <div className="p-5 pb-0 sm:p-6 sm:pb-0"><CardHeader title={platform ? "Agent Twilio numbers" : "Numbers on agents"} sub={numbers.length ? `${numbers.length} number${numbers.length === 1 ? "" : "s"} on ${new Set(numbers.map((n) => n.agent.id)).size} agent(s)` : "No numbers yet"} icon={Phone} /></div>
         {numbers.length ? (
           <div className="overflow-x-auto">
             <table className="table">
@@ -122,7 +141,7 @@ export default async function NumbersPage() {
                         <Link href={`/app/agents/${agent.id}`} className="font-medium text-ink-2 hover:text-primary">{agent.name}</Link>
                         <span className="block text-xs text-muted">{industryOf(agent.industry).name} · {agent.agentName}{agent.isDefault ? " · default" : ""}</span>
                       </td>
-                      <td>{!agent.active ? <Badge>paused</Badge> : live ? <Badge tone="green" dot>live</Badge> : <Badge tone="amber" dot>not connected</Badge>}</td>
+                      <td>{!agent.active ? <Badge>paused</Badge> : live ? <Badge tone="green" dot>live</Badge> : <Badge tone="amber" dot>{platform ? "not connected" : "not activated"}</Badge>}</td>
                       <td className="text-right tabular-nums">{inCount(number)}</td>
                       <td className="text-right tabular-nums">{outCount(number)}</td>
                       {canManage && <td className="text-right"><Link href={`/app/agents/${agent.id}`} className="btn btn-ghost btn-sm">Edit on agent <ArrowUpRight size={14} /></Link></td>}
@@ -135,7 +154,9 @@ export default async function NumbersPage() {
         ) : (
           <div className="p-5 sm:p-6">
             <Empty>
-              No phone numbers yet. Buy a voice number in Twilio, add it on an agent&apos;s page under “Phone numbers for this agent”, then press Connect / update Vapi.
+              {platform
+                ? <>No phone numbers yet. Buy a voice number in Twilio, add it on an agent&apos;s page under “Phone numbers for this agent”, then press Connect / update Vapi.</>
+                : <>No number on an agent yet. Your numbers are added by our team — contact support to get one.</>}
               {canManage && <><br /><Link href="/app/agents" className="mt-3 inline-block font-semibold text-primary">Go to AI agents →</Link></>}
             </Empty>
           </div>
@@ -143,7 +164,7 @@ export default async function NumbersPage() {
       </Card>
 
       <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-2">
-        <Card>
+        {platform && <Card>
           <CardHeader title="Vapi phone number ids" sub="Created by Connect (or pasted on an agent)" icon={Hash} />
           {vapiIds.length ? (
             <ul className="divide-y divide-line text-sm">
@@ -155,7 +176,7 @@ export default async function NumbersPage() {
               ))}
             </ul>
           ) : <Empty>None yet: press Connect / update Vapi after adding a Twilio number to an agent.</Empty>}
-        </Card>
+        </Card>}
         <Card>
           <CardHeader title="Hand-over numbers" sub="Where agents transfer a caller to a person" icon={PhoneForwarded} />
           {transfers.length ? (

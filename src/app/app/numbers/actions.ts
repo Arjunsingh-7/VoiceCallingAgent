@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { audit } from "@/lib/audit";
 import { requireUser } from "@/lib/auth/guard";
+import { isPlatformAdmin } from "@/lib/auth/platform";
+import { customerMessage } from "@/lib/white-label";
 import { orgEntitlement } from "@/lib/billing/entitlement";
 import { loadOrg } from "@/lib/org";
 import { hit } from "@/lib/rate-limit";
@@ -21,8 +23,11 @@ const agentIdOf = (fd: FormData) => {
 };
 
 /** Owner / manager, active plan, a loaded organization, and a small rate limit (each action calls Vapi). */
-async function gate() {
+async function gate(opts: { platformOnly?: boolean } = { platformOnly: true }) {
   const user = await requireUser(MANAGERS);
+  // White-label: numbers are bought, connected and removed by the platform team; a customer only chooses
+  // which of its agents answers a number.
+  if (opts.platformOnly && !(await isPlatformAdmin(user))) return { error: "Phone numbers are set up by our team. Please contact support." } as const;
   const ent = await orgEntitlement(user.orgId);
   if (!ent.active) return { error: ent.message ?? "Choose a plan to add phone numbers." } as const;
   if (!hit(`numbers:${user.orgId}`, 20, 10 * 60_000).ok) return { error: "Too many changes in a short time. Wait a few minutes." } as const;
@@ -73,7 +78,7 @@ export async function retryNumber(_p: ActionState, fd: FormData): Promise<Action
 }
 
 export async function assignNumber(_p: ActionState, fd: FormData): Promise<ActionState> {
-  const g = await gate();
+  const g = await gate({ platformOnly: false });
   if ("error" in g) return fail(g.error!);
   const id = uuid.safeParse(fd.get("id"));
   const agentId = agentIdOf(fd);
@@ -84,6 +89,7 @@ export async function assignNumber(_p: ActionState, fd: FormData): Promise<Actio
     done();
     return ok("Saved.");
   } catch (e) {
+    if (!(await isPlatformAdmin(g.user))) return fail(customerMessage(message(e), "The number could not be moved right now. Please try again or contact support."));
     return fail(message(e));
   }
 }
@@ -91,6 +97,7 @@ export async function assignNumber(_p: ActionState, fd: FormData): Promise<Actio
 export async function removeNumber(_p: ActionState, fd: FormData): Promise<ActionState> {
   // Removing must work even after the trial ends (to clean up), so only the role is checked here.
   const user = await requireUser(MANAGERS);
+  if (!(await isPlatformAdmin(user))) return fail("Phone numbers are removed by our team. Please contact support.");
   const org = await loadOrg(user.orgId);
   const id = uuid.safeParse(fd.get("id"));
   if (!org || !id.success) return fail("Invalid number.");

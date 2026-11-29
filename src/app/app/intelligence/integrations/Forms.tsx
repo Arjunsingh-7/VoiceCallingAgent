@@ -1,6 +1,8 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useFormAction as useActionState } from "@/lib/use-form-action";
+
+import { useState } from "react";
 import { CircleCheck, Copy, FlaskConical, RefreshCw } from "lucide-react";
 import { AUTOMATION_EVENTS, type AutomationEvent } from "@/lib/intel/types";
 import { loadWorksheetsAction, saveSheetsAction, saveWebhookAction, testIntegrationAction, type IntegrationState } from "./actions";

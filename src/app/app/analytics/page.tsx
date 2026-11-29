@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/PortalLink";
 import { BarChart3, CalendarCheck, Clock, PhoneCall, PieChart, TrendingUp, Users, Wallet } from "lucide-react";
 import { requireUser } from "@/lib/auth/guard";
+import { isPlatformAdmin } from "@/lib/auth/platform";
+import { formatPaise } from "@/lib/wallet-math";
 import { getSettings } from "@/lib/settings";
 import { cn, dayKey, duration, startOfDay, usd } from "@/lib/util";
 import { Card, CardHeader, Empty, OUTCOME, PageTitle, Stat } from "../_components/ui";
@@ -29,7 +31,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const where = { isTest: false, startedAt: { gte: since } };
 
   const [calls, agents] = await Promise.all([
-    db.call.findMany({ where, select: { startedAt: true, direction: true, answeredAt: true, durationSec: true, outcome: true, costCents: true, agentId: true }, take: 50_000 }),
+    db.call.findMany({ where, select: { startedAt: true, direction: true, answeredAt: true, durationSec: true, outcome: true, costCents: true, billedPaise: true, agentId: true }, take: 50_000 }),
     db.agent.findMany({ select: { id: true, name: true }, orderBy: [{ isDefault: "desc" }, { id: "asc" }] }),
   ]);
 
@@ -63,7 +65,10 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const talked = calls.filter((c) => c.answeredAt && c.durationSec);
   const avgSec = talked.length ? Math.round(talked.reduce((n, c) => n + (c.durationSec ?? 0), 0) / talked.length) : 0;
   const bookings = calls.filter((c) => c.outcome === "APPOINTMENT_BOOKED").length;
+  // Platform owner: the provider's cost (USD). Customers: what their wallet was charged (₹).
+  const platform = await isPlatformAdmin(user);
   const cost = calls.reduce((n, c) => n + (c.costCents ?? 0), 0);
+  const billed = calls.reduce((n, c) => n + (c.billedPaise ?? 0), 0);
   const inbound = calls.filter((c) => c.direction === "INBOUND").length;
 
   return (
@@ -84,7 +89,11 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         <Stat label="Answer rate" value={total ? `${Math.round((answered / total) * 100)}%` : "—"} hint={`${answered} answered`} icon={TrendingUp} />
         <Stat label="Avg duration" value={avgSec ? duration(avgSec) : "—"} hint="Answered calls" icon={Clock} />
         <Stat label="Bookings" value={bookings} hint={total ? `${Math.round((bookings / total) * 100)}% of calls` : "None yet"} icon={CalendarCheck} />
-        <Stat label="Provider cost" value={usd(cost)} hint={total ? `${usd(Math.round(cost / total))} per call` : "No calls"} icon={Wallet} />
+        {platform ? (
+          <Stat label="Provider cost" value={usd(cost)} hint={total ? `${usd(Math.round(cost / total))} per call` : "No calls"} icon={Wallet} />
+        ) : (
+          <Stat label="Charged" value={formatPaise(billed)} hint={total ? `${formatPaise(Math.round(billed / total))} per call` : "No calls"} icon={Wallet} />
+        )}
       </div>
 
       <Card className="mt-5">

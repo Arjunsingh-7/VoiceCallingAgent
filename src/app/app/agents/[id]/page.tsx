@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/PortalLink";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Bot, BookOpen, Globe2, Phone, Sparkles, Star } from "lucide-react";
 import { CARTESIA_MODELS, ELEVENLABS_MODELS, LANGUAGES, SARVAM_MODELS, SARVAM_SPEAKERS, VAPI_VOICES, VOICE_PRESETS, VOICE_PROVIDERS, buildSystemPrompt } from "@/lib/agent-config";
@@ -22,6 +22,9 @@ import { ConnectVapi } from "../../settings/ConnectVapi";
 import { VoiceFields } from "../../settings/VoiceFields";
 import { IndustryFields } from "./IndustryFields";
 import { LlmFields } from "./LlmFields";
+import { CuratedVoiceFields } from "./CuratedVoiceFields";
+import { isPlatformAdmin } from "@/lib/auth/platform";
+import { CURATED_VOICES, curatedVoice } from "@/lib/white-label";
 import { deleteAgent, saveAgentConfig, setAgentActive, setAgentDemo, setDefaultAgent } from "../actions";
 
 export const metadata: Metadata = { title: "Agent" };
@@ -44,9 +47,10 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
   if (!agent) notFound();
   const org = (await loadOrg(user.orgId))!;
   const s = await getSettings(user.orgId);
-  const keys = orgKeys(org, s);
+  const keys = (await orgKeys(org, s));
   const canManage = MANAGERS.includes(user.role);
   const isAdmin = ADMINS.includes(user.role);
+  const platform = await isPlatformAdmin(user);
   const ind = industryOf(agent.industry);
   const questionnaire = await questionnaireForAgent(user.db, agent.id);
   const prompt = buildSystemPrompt(
@@ -64,10 +68,10 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
       <Link href="/app/agents" className="mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-primary"><ArrowLeft size={15} /> All agents</Link>
       <PageTitle eyebrow={ind.name} title={agent.name} sub={`Introduces itself as ${agent.agentName}. ${ind.tagline}`}>
         {agent.isDefault ? <Badge tone="blue"><Star size={11} /> default agent</Badge> : null}
-        {!agent.active ? <Badge tone="grey">paused</Badge> : agent.vapiAssistantId ? <Badge tone="green" dot>connected</Badge> : <Badge tone="amber" dot>not connected</Badge>}
+        {!agent.active ? <Badge tone="grey">paused</Badge> : agent.vapiAssistantId ? <Badge tone="green" dot>{platform ? "connected" : "live"}</Badge> : <Badge tone="amber" dot>{platform ? "not connected" : "not activated"}</Badge>}
         {agent.isDemo && <Badge tone="violet">website demo</Badge>}
       </PageTitle>
-      {created && <p role="status" className="mb-5 rounded-xl bg-emerald-50/80 px-4 py-3 text-sm text-emerald-900 ring-1 ring-emerald-600/15">Agent created from the {ind.name} template. Check the voice and numbers below, then press <b>Connect / update Vapi</b>.</p>}
+      {created && <p role="status" className="mb-5 rounded-xl bg-emerald-50/80 px-4 py-3 text-sm text-emerald-900 ring-1 ring-emerald-600/15">Agent created from the {ind.name} template. {platform ? <>Check the voice and numbers below, then press <b>Connect / update Vapi</b>.</> : <>Check the voice and script below, then press <b>Activate agent</b>.</>}</p>}
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="space-y-5">
@@ -93,34 +97,49 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
                   </Field>
                 </div>
                 <div className="mt-4">
-                  <VoiceFields
-                    providers={[...VOICE_PROVIDERS]}
-                    vapiVoices={VAPI_VOICES}
-                    azureVoices={VOICE_PRESETS.map((v) => ({ id: v.id, label: v.label }))}
-                    elevenModels={[...ELEVENLABS_MODELS]}
-                    cartesiaModels={[...CARTESIA_MODELS]}
-                    sarvamSpeakers={SARVAM_SPEAKERS}
-                    sarvamModels={SARVAM_MODELS}
-                    sarvamReady={Boolean(keys.sarvamKey)}
-                    initial={{ provider: agent.voiceProvider, voiceId: agent.voiceId, voiceModel: agent.voiceModel, speed: agent.voiceSpeed, backgroundSound: agent.backgroundSound }}
-                  />
+                  {platform ? (
+                    <VoiceFields
+                      providers={[...VOICE_PROVIDERS]}
+                      vapiVoices={VAPI_VOICES}
+                      azureVoices={VOICE_PRESETS.map((v) => ({ id: v.id, label: v.label }))}
+                      elevenModels={[...ELEVENLABS_MODELS]}
+                      cartesiaModels={[...CARTESIA_MODELS]}
+                      sarvamSpeakers={SARVAM_SPEAKERS}
+                      sarvamModels={SARVAM_MODELS}
+                      sarvamReady={Boolean(keys.sarvamKey)}
+                      initial={{ provider: agent.voiceProvider, voiceId: agent.voiceId, voiceModel: agent.voiceModel, speed: agent.voiceSpeed, backgroundSound: agent.backgroundSound }}
+                    />
+                  ) : (
+                    <CuratedVoiceFields
+                      voices={CURATED_VOICES}
+                      initial={{ value: `${agent.voiceProvider}:${agent.voiceId}`, custom: !curatedVoice(`${agent.voiceProvider}:${agent.voiceId}`), speed: agent.voiceSpeed, backgroundSound: agent.backgroundSound }}
+                    />
+                  )}
                 </div>
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                  <LlmFields provider={agent.llmProvider} model={agent.llmModel} keyed={LLM_PROVIDER_IDS.filter((p) => llmKey(keys, p))} />
+                  {platform && <LlmFields provider={agent.llmProvider} model={agent.llmModel} keyed={LLM_PROVIDER_IDS.filter((p) => llmKey(keys, p))} />}
                   <Field label="Hand-over number (optional)" hint="Live transfer to a person, +E.164"><input name="transferNumber" defaultValue={agent.transferNumber ?? ""} placeholder="+919876543210" className="input" /></Field>
                   <Field label="Extra instructions" hint="Offers, tone, things to always or never say (max 4,000 characters)" wide>
                     <textarea name="agentInstructions" rows={4} maxLength={4000} defaultValue={agent.agentInstructions ?? ""} placeholder="e.g. Always mention our free site-visit pickup. Never discuss competitors." className="input" />
                   </Field>
                 </div>
+                {platform ? (
+                  <>
                 <p className="eyebrow mb-3 mt-6 text-primary">Phone numbers for this agent</p>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Twilio numbers" hint="+E.164, comma separated. Connect imports them into Vapi; calls to them reach this agent." wide>
-                    <input name="twilioPhoneNumbers" defaultValue={agent.twilioPhoneNumbers ?? ""} placeholder="+14155550123" className="input" />
-                  </Field>
-                  <Field label="Vapi phone number ids" hint="Filled by Connect; or paste ids of numbers bought in Vapi"><input name="vapiPhoneNumbers" defaultValue={agent.vapiPhoneNumbers ?? ""} className="input font-mono text-[0.8rem]" /></Field>
-                  <Field label="Vapi assistant id" hint="Filled by Connect; or paste your own"><input name="vapiAssistantId" defaultValue={agent.vapiAssistantId ?? ""} className="input font-mono text-[0.8rem]" /></Field>
-                  <Field label="Dograh agent UUID" hint="Backup provider (optional)"><input name="dograhAgentUuid" defaultValue={agent.dograhAgentUuid ?? ""} className="input font-mono text-[0.8rem]" /></Field>
-                </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field label="Twilio numbers" hint="+E.164, comma separated. Connect imports them into Vapi; calls to them reach this agent." wide>
+                        <input name="twilioPhoneNumbers" defaultValue={agent.twilioPhoneNumbers ?? ""} placeholder="+14155550123" className="input" />
+                      </Field>
+                      <Field label="Vapi phone number ids" hint="Filled by Connect; or paste ids of numbers bought in Vapi"><input name="vapiPhoneNumbers" defaultValue={agent.vapiPhoneNumbers ?? ""} className="input font-mono text-[0.8rem]" /></Field>
+                      <Field label="Vapi assistant id" hint="Filled by Connect; or paste your own"><input name="vapiAssistantId" defaultValue={agent.vapiAssistantId ?? ""} className="input font-mono text-[0.8rem]" /></Field>
+                      <Field label="Dograh agent UUID" hint="Backup provider (optional)"><input name="dograhAgentUuid" defaultValue={agent.dograhAgentUuid ?? ""} className="input font-mono text-[0.8rem]" /></Field>
+                    </div>
+                  </>
+                ) : (
+                  <p className="mt-5 rounded-lg bg-subtle/60 px-3 py-2 text-xs text-muted">
+                    Phone numbers are set up by our team. See which number this agent answers on the <Link href="/app/numbers" className="font-semibold text-primary underline">Phone Numbers</Link> page.
+                  </p>
+                )}
               </ActionForm>
             ) : (
               <p className="text-sm text-muted">Only managers can edit agents.</p>
@@ -150,16 +169,31 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
 
         <div className="space-y-5">
           <Card>
-            <CardHeader title="Go live" sub="Creates or updates this agent's assistant and numbers in your Vapi" icon={Globe2} />
-            {isAdmin ? <ConnectVapi disabled={!keys.vapiApiKey} agentId={agent.id} /> : <p className="text-sm text-muted">An admin connects agents to Vapi.</p>}
-            <ul className="mt-4 space-y-2 text-sm">
-              {PROVIDERS.map((p) => (
-                <li key={p} className="flex items-center justify-between gap-2">
-                  <span className="font-semibold">{PROVIDER_LABEL[p]}</span>
-                  {setup[p].configured ? <Badge tone="green" dot>ready</Badge> : <span className="min-w-0 text-right text-xs text-muted">Needs {setup[p].missing.join(", ")}</span>}
-                </li>
-              ))}
-            </ul>
+            <CardHeader title="Go live" sub={platform ? "Creates or updates this agent's assistant and numbers in your Vapi" : "Puts this agent live with its latest voice, script and knowledge"} icon={Globe2} />
+            {isAdmin ? (
+              platform ? (
+                <ConnectVapi disabled={!keys.vapiApiKey} agentId={agent.id} />
+              ) : (
+                <ConnectVapi disabled={!keys.vapiApiKey} agentId={agent.id} label={agent.vapiAssistantId ? "Update live agent" : "Activate agent"} disabledHint="Your calling line is being set up by our team. Please contact support if this takes long." />
+              )
+            ) : (
+              <p className="text-sm text-muted">An admin activates agents.</p>
+            )}
+            {platform ? (
+              <ul className="mt-4 space-y-2 text-sm">
+                {PROVIDERS.map((p) => (
+                  <li key={p} className="flex items-center justify-between gap-2">
+                    <span className="font-semibold">{PROVIDER_LABEL[p]}</span>
+                    {setup[p].configured ? <Badge tone="green" dot>ready</Badge> : <span className="min-w-0 text-right text-xs text-muted">Needs {setup[p].missing.join(", ")}</span>}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-4 flex items-center justify-between gap-2 text-sm">
+                <span className="font-semibold">Status</span>
+                {agent.vapiAssistantId ? <Badge tone="green" dot>live</Badge> : <Badge tone="amber" dot>not activated yet</Badge>}
+              </p>
+            )}
             <Link href={`/app/test-call?agent=${agent.id}`} className="btn btn-ghost btn-sm mt-4">Test this agent in the browser</Link>
           </Card>
 

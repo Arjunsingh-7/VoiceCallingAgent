@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/PortalLink";
 import { Bot, Globe2, Phone, Plus, Star } from "lucide-react";
 import { industryIcon } from "@/components/industry-icons";
 import { LANGUAGES } from "@/lib/agent-config";
@@ -11,6 +11,7 @@ import { MANAGERS, ADMINS } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import { Badge, Card, CardHeader, Empty, PageTitle } from "../_components/ui";
 import { ConnectVapi } from "../settings/ConnectVapi";
+import { isPlatformAdmin } from "@/lib/auth/platform";
 import { NewAgentForm } from "./NewAgentForm";
 
 export const metadata: Metadata = { title: "Agents" };
@@ -19,9 +20,10 @@ export default async function AgentsPage() {
   const user = await requireUser();
   const org = (await loadOrg(user.orgId))!;
   const s = await getSettings(user.orgId);
-  const keys = orgKeys(org, s);
+  const keys = (await orgKeys(org, s));
   const canManage = MANAGERS.includes(user.role);
   const isAdmin = ADMINS.includes(user.role);
+  const platform = await isPlatformAdmin(user);
   const agents = await listAgents(org, { includeInactive: true });
   const counts = await user.db.call.groupBy({ by: ["agentId"], _count: true, where: { isTest: false } });
   const docs = await user.db.knowledgeDocument.groupBy({ by: ["agentId"], _count: true, where: { status: "ACTIVE" } });
@@ -32,7 +34,9 @@ export default async function AgentsPage() {
   return (
     <>
       <PageTitle eyebrow="Workspace" title="Agents" sub="Run several voice agents from one workspace — for example a real-estate desk and a travel desk. Each has its own industry script, voice, language, phone numbers and (optional) knowledge.">
-        {isAdmin && <ConnectVapi disabled={!keys.vapiApiKey} label="Connect all agents" />}
+        {isAdmin && (platform
+          ? <ConnectVapi disabled={!keys.vapiApiKey} label="Connect all agents" />
+          : <ConnectVapi disabled={!keys.vapiApiKey} label="Activate / update all agents" disabledHint="Your calling line is being set up by our team." />)}
       </PageTitle>
 
       <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
@@ -50,7 +54,7 @@ export default async function AgentsPage() {
                 {a.isDefault && <Badge tone="blue"><Star size={11} /> default</Badge>}
               </div>
               <div className="mt-4 flex flex-wrap gap-1.5">
-                {!a.active ? <Badge tone="grey">paused</Badge> : a.vapiAssistantId ? <Badge tone="green" dot>connected</Badge> : <Badge tone="amber" dot>not connected</Badge>}
+                {!a.active ? <Badge tone="grey">paused</Badge> : a.vapiAssistantId ? <Badge tone="green" dot>{platform ? "connected" : "live"}</Badge> : <Badge tone="amber" dot>{platform ? "not connected" : "not activated"}</Badge>}
                 <Badge tone="sky"><Globe2 size={11} /> {LANGUAGES.find((l) => l.id === a.language)?.label.split(" (")[0] ?? a.language}</Badge>
                 {a.isDemo && <Badge tone="violet">website demo</Badge>}
               </div>

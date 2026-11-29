@@ -3,31 +3,51 @@ import { prisma } from "./db";
 import { DEMO_INDUSTRIES, type DemoIndustry } from "./demo-content";
 import { orgKeys } from "./org";
 import { getSettings } from "./settings";
+import { vapiApi } from "./vapi";
 
-export type DemoVoice = { publicKey: string | null; agents: Partial<Record<DemoIndustry, { assistantId: string; agentName: string }>> };
+export type DemoVoice = { enabled: boolean; agents: Partial<Record<DemoIndustry, { agentName: string }>> };
+
+/** The platform owner's agents marked "Use in website demo" (one per industry). */
+async function demoAgents() {
+  const org = await prisma.organization.findFirst({ where: { usePlatformKeys: true, active: true }, orderBy: { id: "asc" }, select: { id: true, usePlatformKeys: true } });
+  if (!org) return null;
+  const rows = await prisma.agent.findMany({
+    where: { organizationId: org.id, isDemo: true, active: true, vapiAssistantId: { not: null }, industry: { in: DEMO_INDUSTRIES } },
+    select: { industry: true, vapiAssistantId: true, agentName: true },
+  });
+  return { org, rows };
+}
 
 /**
- * The live AI voice call on /demo: the platform owner's agents marked "Use in website demo" (one per
- * industry) and its Vapi PUBLIC key. Nothing secret leaves the server: a Vapi public key is meant for
- * browsers (restrict it to this website's domain and these assistants in the Vapi dashboard).
- * No demo agents / no key → the page offers the instant browser demo only.
+ * Which industries offer the live AI voice call on /demo. Nothing about the voice platform reaches the
+ * browser: the call itself is created on the server (startDemoCall) and the page only joins its room.
  */
 export async function demoVoice(): Promise<DemoVoice> {
   try {
-    const org = await prisma.organization.findFirst({ where: { usePlatformKeys: true, active: true }, orderBy: { id: "asc" }, select: { id: true, usePlatformKeys: true } });
-    if (!org) return { publicKey: null, agents: {} };
-    const s = await getSettings(org.id);
-    const publicKey = orgKeys(org, s).vapiPublicKey;
-    if (!publicKey) return { publicKey: null, agents: {} };
-    const rows = await prisma.agent.findMany({
-      where: { organizationId: org.id, isDemo: true, active: true, vapiAssistantId: { not: null }, industry: { in: DEMO_INDUSTRIES } },
-      select: { industry: true, vapiAssistantId: true, agentName: true },
-    });
+    const found = await demoAgents();
+    if (!found) return { enabled: false, agents: {} };
+    const key = (await orgKeys(found.org, await getSettings(found.org.id))).vapiApiKey;
+    if (!key) return { enabled: false, agents: {} };
     const agents: DemoVoice["agents"] = {};
-    for (const r of rows) agents[r.industry as DemoIndustry] = { assistantId: r.vapiAssistantId!, agentName: r.agentName };
-    return { publicKey, agents };
+    for (const r of found.rows) agents[r.industry as DemoIndustry] = { agentName: r.agentName };
+    return { enabled: found.rows.length > 0, agents };
   } catch (e) {
     console.error("[demo voice]", e instanceof Error ? e.message : e);
-    return { publicKey: null, agents: {} };
+    return { enabled: false, agents: {} };
   }
+}
+
+/** Create a 3-minute website demo call on the server with the platform's key; returns only the room address. */
+export async function startDemoCall(industry: string): Promise<{ id: string; webCallUrl: string } | null> {
+  const found = await demoAgents();
+  const agent = found?.rows.find((r) => r.industry === industry);
+  if (!found || !agent?.vapiAssistantId) return null;
+  const key = (await orgKeys(found.org, await getSettings(found.org.id))).vapiApiKey;
+  if (!key) return null;
+  const call = await vapiApi<{ id?: string; webCallUrl?: string }>(key, "POST", "/call/web", {
+    assistantId: agent.vapiAssistantId,
+    assistantOverrides: { maxDurationSeconds: 180, metadata: { orgId: found.org.id, demo: true } },
+    roomDeleteOnUserLeaveEnabled: true,
+  });
+  return call.id && call.webCallUrl ? { id: call.id, webCallUrl: call.webCallUrl } : null;
 }

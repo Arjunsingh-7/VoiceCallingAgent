@@ -1,4 +1,5 @@
 import "server-only";
+import { customerMessage } from "../white-label";
 import { audit } from "../audit";
 import { DialError, dialContact, dialerStatus } from "../dialer";
 import { loadOrg } from "../org";
@@ -91,7 +92,7 @@ export async function requestCall(ctx: ApiContext, raw: unknown) {
   const s = await getSettings(ctx.orgId);
   if (contact.attempts >= s.maxAttempts) throw refuse("max_attempts", `This contact has already been called ${contact.attempts} times (limit ${s.maxAttempts}).`);
   const status = await dialerStatus(org);
-  if (!status.providers.length) throw refuse("no_provider", "No voice provider is ready. Connect Vapi (and a phone number) first.");
+  if (!status.providers.length) throw refuse("no_provider", "The calling line is not ready yet. Activate your agent on the Agents page, or contact support.");
   if (status.spentCents >= status.budgetCents) throw refuse("budget", "The monthly calling budget is used up.");
 
   const queue = async (why: string | null) => {
@@ -112,10 +113,11 @@ export async function requestCall(ctx: ApiContext, raw: unknown) {
     // manual: false — the dialer itself checks consent, Do-Not-Call and the plan again.
     const call = await dialContact(org, contact.id, { agentId });
     await audit(ctx.orgId, ctx.userId, "api.call.start", "Call", call.id, { via: ctx.via, contactId: contact.id });
-    return { status: "started" as const, contactId: contact.id, callId: call.id, provider: call.provider };
+    // White-label: the API never names the voice platform or carrier behind the call.
+    return { status: "started" as const, contactId: contact.id, callId: call.id };
   } catch (e) {
-    if (e instanceof DialError) throw refuse("provider_error", e.message.slice(0, 300));
-    throw refuse("not_allowed", e instanceof Error ? e.message.slice(0, 300) : "The call could not be placed.");
+    if (e instanceof DialError) throw refuse("provider_error", customerMessage(e.message, "The call could not be placed right now. Please try again in a minute.").slice(0, 300));
+    throw refuse("not_allowed", e instanceof Error ? customerMessage(e.message, "The call could not be placed.").slice(0, 300) : "The call could not be placed.");
   }
 }
 

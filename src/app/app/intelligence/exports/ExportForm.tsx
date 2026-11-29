@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState } from "react";
+import { useFormAction as useActionState } from "@/lib/use-form-action";
+
 import { CircleCheck, Download } from "lucide-react";
 import { LEAD_STATUSES, LEAD_STATUS_LABEL } from "@/lib/intel/types";
 import { requestExportAction } from "./actions";

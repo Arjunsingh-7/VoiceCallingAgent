@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  Activity, AlarmClock, AudioLines, BarChart3, BookOpen, Bot, BrainCircuit, CalendarCheck, Code2, CreditCard, KeyRound, Database, Download, Gauge, ListChecks, Phone, Plug, Headset, LayoutDashboard, Megaphone, Menu, PhoneCall, ShieldCheck, SlidersHorizontal, Target, Users, Workflow, X,
+  Activity, AlarmClock, AudioLines, BarChart3, BookOpen, Bot, BrainCircuit, Building2, CalendarCheck, Code2, Crown, IndianRupee, KeyRound, LifeBuoy, Wallet, Database, Download, Gauge, ListChecks, Phone, Plug, Headset, LayoutDashboard, Megaphone, Menu, PhoneCall, ShieldCheck, SlidersHorizontal, Target, Users, Workflow, X,
   type LucideIcon,
 } from "lucide-react";
 import { Logo } from "@/components/Logo";
@@ -14,7 +14,7 @@ import { ThemeToggle, type PortalTheme } from "./ThemeToggle";
 type Item = { href: string; label: string; icon: LucideIcon; exact?: boolean; badge?: number; live?: boolean };
 
 /** Graphite sidebar (desktop) + slide-in drawer and bottom bar (mobile). Lime marks only the active item. */
-export function Nav({ canManage, isAdmin, openTasks, liveCalls = 0, user, footer, theme = "dark" }: { canManage: boolean; isAdmin: boolean; openTasks: number; liveCalls?: number; user: { name: string; role: string; org: string }; footer: React.ReactNode; theme?: PortalTheme }) {
+export function Nav({ canManage, isAdmin, isPlatform = false, openTasks, liveCalls = 0, user, footer, theme = "dark" }: { canManage: boolean; isAdmin: boolean; isPlatform?: boolean; openTasks: number; liveCalls?: number; user: { name: string; role: string; org: string }; footer: React.ReactNode; theme?: PortalTheme }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [pathname]);
@@ -50,7 +50,7 @@ export function Nav({ canManage, isAdmin, openTasks, liveCalls = 0, user, footer
       items: [
         { href: "/app/agents", label: "AI Agents", icon: Bot },
         ...(canManage ? [{ href: "/app/voice-studio", label: "Voice Studio", icon: AudioLines }] : []),
-        { href: "/app/knowledge", label: "Knowledge Base", icon: BookOpen },
+        { href: "/app/knowledge", label: "Train Agent (Knowledge)", icon: BookOpen },
         { href: "/app/numbers", label: "Phone Numbers", icon: Phone },
       ],
     },
@@ -73,13 +73,25 @@ export function Nav({ canManage, isAdmin, openTasks, liveCalls = 0, user, footer
     {
       title: "Admin",
       items: [
-        ...(canManage ? [{ href: "/app/connections", label: "Connections", icon: KeyRound }] : []),
         ...(canManage ? [{ href: "/app/settings", label: "Settings", icon: SlidersHorizontal }] : []),
         ...(isAdmin ? [{ href: "/app/users", label: "Team", icon: ShieldCheck }] : []),
-        ...(isAdmin ? [{ href: "/app/billing", label: "Billing", icon: CreditCard }] : []),
+        ...(isAdmin ? [{ href: "/app/billing", label: "Wallet & Billing", icon: Wallet }] : []),
         ...(isAdmin ? [{ href: "/app/developers", label: "API & Tokens", icon: Code2 }] : []),
       ],
     },
+    // The platform owner's console: workspaces, wallets, pricing, provider keys and number assignment.
+    ...(isPlatform
+      ? [{
+          title: "Platform",
+          items: [
+            { href: "/app/admin", label: "Admin Console", icon: Crown, exact: true },
+            { href: "/app/admin/workspaces", label: "Workspaces", icon: Building2 },
+            { href: "/app/admin/pricing", label: "Pricing & Wallet", icon: IndianRupee },
+            { href: "/app/admin/health", label: "Support & Health", icon: LifeBuoy },
+            { href: "/app/connections", label: "Provider Keys", icon: KeyRound },
+          ],
+        }]
+      : []),
   ].filter((g) => g.items.length > 0);
   const isActive = (i: Item) => (i.exact ? pathname === i.href : pathname === i.href || pathname.startsWith(`${i.href}/`));
   const initials = user.name.split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase();

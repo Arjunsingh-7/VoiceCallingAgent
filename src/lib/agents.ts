@@ -59,7 +59,14 @@ export async function resolveAgent(
     (hint.dograhAgentUuid && agents.find((a) => a.dograhAgentUuid === hint.dograhAgentUuid)) ||
     (hint.phoneNumberId && agents.find((a) => splitList(a.vapiPhoneNumbers).includes(hint.phoneNumberId!))) ||
     (hint.businessNumber && agents.find((a) => splitList(a.twilioPhoneNumbers).includes(hint.businessNumber!)));
-  return pick || defaultAgent(org);
+  if (pick) return pick;
+  // Numbers added on the Numbers page remember their agent.
+  if (hint.phoneNumberId) {
+    const row = await org.db.phoneNumber.findFirst({ where: { vapiPhoneNumberId: hint.phoneNumberId }, select: { agentId: true } });
+    const a = row?.agentId ? agents.find((x) => x.id === row.agentId) : null;
+    if (a) return a;
+  }
+  return defaultAgent(org);
 }
 
 /** What the prompt / voice builders need: the agent plus the organization's business details. */

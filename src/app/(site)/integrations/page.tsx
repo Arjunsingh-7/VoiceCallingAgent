@@ -1,4 +1,4 @@
-import { Cloud, Database, Mic, PhoneCall, Server, Shuffle } from "lucide-react";
+import { Code2, FileSpreadsheet, MessageCircle, Sheet, Webhook, Workflow } from "lucide-react";
 import { breadcrumb, pageMetadata } from "@/lib/seo";
 import { Cta, FeatureGrid, JsonLd, PageHero, Prose, Related, Section, SiteFooter, SiteHeader } from "../_ui";
 
@@ -13,50 +13,46 @@ export default function IntegrationsPage() {
       <main>
         <PageHero
           eyebrow="Integrations"
-          title="The stack behind each call, and what happens when part of it fails"
-          intro="MultiVoice does not lock you into one vendor. It sits between your phone number and two interchangeable voice platforms, and keeps the customer record in a database you own."
+          title="Every call, straight into the tools your team already uses"
+          intro="The phone line, the voices and the AI are included and run by us — nothing to connect there. What you connect is where the results go: n8n, Google Sheets, Excel, your CRM or any webhook."
         />
 
-        <Section title="Building blocks">
+        <Section title="Where your call data goes">
           <FeatureGrid
             items={[
-              { icon: Mic, title: "Vapi (primary voice)", body: "Speech recognition, the language model and the synthetic voice, plus browser calls for testing. Tools call back into MultiVoice over signed webhooks." },
-              { icon: Server, title: "Dograh (backup voice)", body: "An open-source voice agent platform, hosted or self-hosted, that can take inbound and outbound calls on the same Twilio number." },
-              { icon: PhoneCall, title: "Twilio (phone numbers)", body: "Local and toll-free numbers in many countries; one setup command imports them and points them at the router." },
-              { icon: Database, title: "Supabase (Postgres)", body: "Contacts, calls, transcripts and knowledge in your own database, locked with row-level security." },
-              { icon: Cloud, title: "Vercel (hosting)", body: "The portal and the webhook endpoints, deployed close to your database for short response times." },
-              { icon: Shuffle, title: "Failover router", body: "Decides per call which voice provider is healthy enough to handle it." },
+              { icon: Workflow, title: "n8n automations", body: "A signed event for every call: started, completed, failed, lead qualified, appointment booked. Ready-made workflows to download from the portal." },
+              { icon: Sheet, title: "Google Sheets", body: "One row per call — answers, lead score, summary, recording link — updated in place when a call is analysed again." },
+              { icon: FileSpreadsheet, title: "Excel & CSV exports", body: "Download contacts, calls and every extracted answer with filters for dates, agents and lead status." },
+              { icon: Webhook, title: "Webhooks", body: "Send events to Zapier, Make, your own server or CRM. Every delivery is HMAC-signed, retried and logged." },
+              { icon: Code2, title: "REST API", body: "Push new leads in, ask for calls, read conversations and answers. Workspace tokens with read or read-write scope." },
+              { icon: MessageCircle, title: "WhatsApp, email & CRM", body: "Through n8n: message the caller after the call, alert your sales team, or create the lead in HubSpot, Zoho or Salesforce." },
             ]}
           />
         </Section>
 
-        <Section title="How automatic failover works">
+        <Section title="What is already included">
           <Prose>
-            <h3>Outbound</h3>
-            <p>The dialer tries providers in the order you set, Vapi then Dograh by default. If Vapi answers with a billing error, an authentication error, a rate limit or an outage, MultiVoice records why, gives Vapi a rest period and places the same call through Dograh within the same request. A problem with the destination number itself is not retried elsewhere, because it would fail there too.</p>
-            <h3>Inbound</h3>
-            <p>Your Twilio number sends each new call to the MultiVoice router, which checks Twilio’s signature and redirects the call to the first provider that is not resting. If a Vapi call ends because the account ran out of credit, Vapi is rested and the next caller reaches Dograh.</p>
-            <h3>Rest periods</h3>
+            <p>You do not sign up with any voice, telephony or AI provider. Each workspace gets:</p>
             <ul>
-              <li>Out of credits: six hours, or until a manager presses ‘Use again’ after topping up.</li>
-              <li>Rejected key: thirty minutes.</li>
-              <li>Outage or timeout: five minutes.</li>
-              <li>Rate limit: two minutes.</li>
+              <li>A phone line set up by our team, answered by the agent you choose.</li>
+              <li>Natural Indian and international voices, in English, Hindi and Hinglish.</li>
+              <li>The conversational AI, speech recognition, call recording and transcripts.</li>
+              <li>Automatic failover behind the scenes, so calls keep flowing if one of our systems has a bad day.</li>
             </ul>
-            <p>The provider health card in Settings shows the last error, when it happened and when each provider last completed a call.</p>
+            <p>Calls are paid per minute from your prepaid wallet; there are no API keys to manage and nothing to renew.</p>
           </Prose>
         </Section>
 
-        <Section title="Same tools on both providers" lead="Both voice platforms call the same seven endpoints in MultiVoice, so a caller gets identical behaviour whichever one answers: knowledge search, contact details, booking, callbacks, follow-ups, Do-Not-Call and outcome recording.">
+        <Section title="Incoming leads → automatic calls" lead="A website form, a Facebook lead or a new row in a sheet can ask MultiVoice to call the person — with the same consent, Do-Not-Call and calling-hour rules as the dialer.">
           <div className="glass rounded-xl p-6 font-mono text-[0.8rem] leading-7 text-ink-2">
-            <p>Vapi → /api/vapi/webhook (tool-calls, status, end-of-call report)</p>
-            <p>Dograh → /api/dograh/tools/&lt;tool&gt; and /api/dograh/webhook</p>
-            <p>Twilio → /api/twilio/voice (signed inbound router)</p>
+            <p>POST /api/v1/contacts → add or update the lead (with consent)</p>
+            <p>POST /api/v1/calls → call now, or queue for the next calling window</p>
+            <p>Event call.completed → answers, score and recording to n8n / Sheets</p>
           </div>
         </Section>
 
         <Related keys={["outbound", "security", "faq"]} />
-        <Cta title="Keep calling when a vendor has a bad day" body="Add a second provider in Settings and test the switch with one click." />
+        <Cta title="Connect your first workflow in minutes" body="Create a workspace, make a test call and watch it arrive in your sheet." />
       </main>
       <SiteFooter />
     </>

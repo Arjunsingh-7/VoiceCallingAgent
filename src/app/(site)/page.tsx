@@ -1,9 +1,10 @@
 import Link from "next/link";
 import {
-  ArrowRight, ArrowUpRight, BookOpen, Building2, Check, GraduationCap, Hammer, HeartPulse, Home as HomeIcon, KeyRound,
-  Megaphone, PhoneCall, PhoneIncoming, PhoneOutgoing, Plane, Rocket, Shapes, ShieldCheck, Sparkles,
+  ArrowRight, ArrowUpRight, BookOpen, Building2, Check, GraduationCap, Hammer, HeartPulse, Home as HomeIcon,
+  Megaphone, PhoneIncoming, PhoneOutgoing, Plane, Rocket, Shapes, ShieldCheck, Sparkles, UserPlus, Wallet,
 } from "lucide-react";
-import { PAID_PLAN_IDS, PLANS, TRIAL_DAYS, formatInr } from "@/lib/billing/plans";
+import { billingStepText, publicPricing } from "@/lib/public-pricing";
+import { formatPaise } from "@/lib/wallet-math";
 import { greeting } from "@/lib/demo-bot";
 import { DEMO_INDUSTRIES, DEMO_PROFILES } from "@/lib/demo-content";
 import { industryOf } from "@/lib/industries";
@@ -17,7 +18,8 @@ import { OpenBotButton } from "./_landing/OpenBotButton";
 import { ProductTour } from "./_landing/ProductTour";
 import s from "./_landing/landing.module.css";
 
-export const dynamic = "force-static";
+// Static, refreshed hourly so the per-minute price from Admin → Pricing shows up without a redeploy.
+export const revalidate = 3600;
 export const metadata = pageMetadata("home");
 
 const SHORT: Record<string, string> = {
@@ -70,23 +72,27 @@ const INDUSTRIES = [
 ];
 
 const STEPS = [
-  { icon: KeyRound, title: "Add your API keys", body: "Paste your Vapi, telephony and AI-model keys once in Connections. Each key is encrypted and tested on the spot." },
-  { icon: PhoneCall, title: "Pick an agent and a number", body: "Choose an industry agent (or write your own), upload your FAQ and attach a Twilio, Vonage, Telnyx or SIP number." },
-  { icon: Rocket, title: "Go live", body: "Run a test call in the browser, then let it answer inbound calls and call back your leads — results land in your CRM." },
+  { icon: UserPlus, title: "Create your workspace", body: "Sign up free, pick a ready industry agent (or describe your own) and choose its voice. No API keys, no provider accounts." },
+  { icon: BookOpen, title: "Train your agent", body: "Upload your FAQ, price list or brochure and test it in the browser. We connect your business phone number for you." },
+  { icon: Rocket, title: "Recharge & go live", body: "Top up your wallet with UPI or a card. Your agent answers and calls — you pay only for the minutes it talks." },
 ];
 
-const INTEGRATIONS = ["Vapi", "Twilio", "Vonage", "Telnyx", "SIP trunks", "Sarvam", "OpenAI", "Anthropic", "Google Gemini", "Groq", "ElevenLabs", "Deepgram", "Cartesia", "n8n", "Google Sheets", "Webhooks", "REST API", "Razorpay", "Stripe"];
+const INTEGRATIONS = ["n8n", "Google Sheets", "Excel & CSV", "Webhooks", "REST API", "Zapier & Make", "WhatsApp (via n8n)", "HubSpot (via n8n)", "Zoho CRM (via n8n)", "Slack (via n8n)", "Email alerts", "Razorpay (UPI & cards)"];
 
-const FAQ: [string, string][] = [
+const faq = (rate: string, welcome: string): [string, string][] => [
   ["Does the agent really speak Hindi and Hinglish?", "Yes. On calls the agent follows the caller's language — English, Hindi or a mix — and writes Hindi in Devanagari so the voice pronounces it naturally."],
-  ["Do I need my own API keys?", "Yes. You bring your own voice-platform (Vapi), telephony and AI-model keys, so you pay providers directly at their rates. Paste them once in Connections — most providers have a free tier to start with."],
-  ["Can it handle many calls at once?", "Each call runs on your voice platform, so concurrency follows the lines and limits of your Vapi and telephony account. The outbound dialer respects a per-workspace limit you set."],
-  ["Is my data separate from other businesses?", "Yes. Every workspace is isolated: a new account starts empty and can never see another account's contacts, calls or recordings. Keys are encrypted at rest."],
+  ["Do I need my own API keys or a telephony account?", "No. Phone lines, natural voices and the AI are all included and managed by our team. You sign up, train your agent and recharge your wallet — nothing to configure."],
+  ["How does billing work?", `It is prepaid: recharge your wallet with UPI, cards or netbanking, and every call is charged ${rate} per minute from it. No monthly fee, no lock-in${welcome ? `, and a ${welcome} welcome credit to try real calls` : ""}.`],
+  ["Can it handle many calls at once?", "Yes. Several calls run at the same time, and the outbound dialer respects the line limit you set for your workspace."],
+  ["Is my data separate from other businesses?", "Yes. Every workspace is isolated: a new account starts empty and can never see another account's contacts, calls or recordings."],
   ["Can I download recordings and export to Excel?", "Yes. Recordings play and download from each call page, and contacts, calls and extracted answers export to Excel or CSV — or sync to Google Sheets and n8n automatically."],
-  [`What happens after the ${TRIAL_DAYS}-day trial?`, "Pick Starter, Growth or Pro. If you don't, your data stays safe but calling and integrations pause until you choose a plan."],
 ];
 
-export default function Home() {
+export default async function Home() {
+  const price = await publicPricing();
+  const rate = formatPaise(price.ratePaise);
+  const welcome = price.welcomeCreditPaise > 0 ? formatPaise(price.welcomeCreditPaise) : "";
+  const FAQ = faq(rate, welcome);
   const site = siteUrl();
   const bots: BotAgent[] = DEMO_INDUSTRIES.map((id) => {
     const p = DEMO_PROFILES[id];
@@ -123,10 +129,10 @@ export default function Home() {
               appointments, calls back leads, verifies every answer and sends the results to your CRM, Excel and n8n.
             </p>
             <div className="mt-8 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
-              <Link href="/signup" className="btn btn-lg">Start {TRIAL_DAYS}-day free trial <ArrowRight size={18} /></Link>
+              <Link href="/signup" className="btn btn-lg">{welcome ? `Start free with ${welcome} credit` : "Create your free account"} <ArrowRight size={18} /></Link>
               <OpenBotButton className="btn btn-lg btn-outline-white" />
             </div>
-            <p className="mt-4 text-xs text-night-text">No payment details to sign up · bring your own Vapi &amp; telephony keys</p>
+            <p className="mt-4 text-xs text-night-text">No API keys, no setup · prepaid wallet, pay only {rate}/min of talk time</p>
           </div>
           <Reveal delay={0.1} className="relative mt-10">
             <HeroWave />
@@ -205,7 +211,7 @@ export default function Home() {
         {/* How it works */}
         <section className="py-20">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <Heading center eyebrow="How it works" title="Just add your API keys — and go live" />
+            <Heading center eyebrow="How it works" title="Live in minutes — no API keys, no setup" />
             <div className="relative mt-12">
               <div aria-hidden className="absolute left-[16%] right-[16%] top-7 hidden h-px bg-[linear-gradient(90deg,transparent,rgb(110_231_183/0.5),transparent)] md:block" />
               <ol className="relative grid gap-8 md:grid-cols-3 md:gap-4">
@@ -227,7 +233,7 @@ export default function Home() {
         {/* Integrations */}
         <section aria-labelledby="int-title" className="border-y border-white/10 bg-night-2 py-14">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <p id="int-title" className="text-center text-sm font-semibold text-night-text">Works with the voice, telephony, AI and automation tools you already use</p>
+            <p id="int-title" className="text-center text-sm font-semibold text-night-text">Sends every call to the tools your team already uses</p>
           </div>
           <div className={cn(s.marqueeWrap, "relative mt-6 overflow-hidden [mask-image:linear-gradient(90deg,transparent,#000_10%,#000_90%,transparent)] motion-reduce:hidden")}>
             <div className={s.marquee}>
@@ -249,27 +255,35 @@ export default function Home() {
         {/* Pricing teaser */}
         <section className="py-20">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <Heading center eyebrow="Pricing" title={`Start free for ${TRIAL_DAYS} days`} lead="Every plan includes the CRM, knowledge base and Conversation Intelligence. Voice and telephony minutes are billed by your own providers." />
-            <div className="mt-10 grid gap-4 md:grid-cols-3">
-              {PAID_PLAN_IDS.map((id) => {
-                const p = PLANS[id];
-                return (
-                  <div key={id} className={cn(s.glass, "relative flex flex-col rounded-2xl p-6", p.popular && "ring-1 ring-accent/60")}>
-                    {p.popular && <span className="absolute -top-3 left-6 rounded-full bg-accent px-2.5 py-0.5 text-xs font-bold text-night">Most popular</span>}
-                    <p className="font-bold text-white">{p.name}</p>
-                    <p className="text-sm text-night-text">{p.tagline}</p>
-                    <p className="mt-4"><span className="text-3xl font-bold tracking-tight text-white">{formatInr(p.inr.monthly)}</span><span className="text-sm text-night-text"> / month</span></p>
-                    <ul className="mt-5 flex-1 space-y-2">
-                      {p.features.map((f) => (
-                        <li key={f} className="flex items-start gap-2 text-sm text-white/85"><Check size={15} className="mt-0.5 shrink-0 text-accent" /> {f}</li>
-                      ))}
-                    </ul>
-                    <Link href="/signup" className={cn("btn mt-6", !p.popular && "btn-outline-white")}>Start free trial</Link>
-                  </div>
-                );
-              })}
+            <Heading center eyebrow="Pricing" title="Prepaid wallet. Pay only for talk time." lead="No monthly fee and no API keys: every feature, unlimited agents and team members. Recharge when you like — calls are charged per minute from your wallet." />
+            <div className="mt-10 grid gap-4 md:grid-cols-[1.1fr_1fr]">
+              <div className={cn(s.glass, "relative flex flex-col rounded-2xl p-6 ring-1 ring-accent/60 sm:p-8")}>
+                <span className="absolute -top-3 left-6 rounded-full bg-accent px-2.5 py-0.5 text-xs font-bold text-night">Everything included</span>
+                <p className="flex items-center gap-2 font-bold text-white"><Wallet size={18} className="text-accent" /> Pay as you go</p>
+                <p className="mt-4"><span className="text-5xl font-bold tracking-tight text-white">{rate}</span><span className="text-night-text"> / minute</span></p>
+                <p className="mt-1 text-sm text-night-text">{billingStepText(price.billingStepSeconds)}{price.gstPercent ? ` · + ${price.gstPercent}% GST on recharges` : ""}</p>
+                <ul className="mt-6 grid flex-1 gap-2 sm:grid-cols-2">
+                  {["Phone line, voice & AI included", "Unlimited agents & team members", "Inbound + outbound calling", "CRM, recordings & Excel export", "Conversation Intelligence", "n8n, Sheets, webhooks & API"].map((f) => (
+                    <li key={f} className="flex items-start gap-2 text-sm text-white/85"><Check size={15} className="mt-0.5 shrink-0 text-accent" /> {f}</li>
+                  ))}
+                </ul>
+                <Link href="/signup" className="btn mt-7">{welcome ? `Start free with ${welcome} credit` : "Create your free account"}</Link>
+              </div>
+              <div className={cn(s.glass, "flex flex-col rounded-2xl p-6 sm:p-8")}>
+                <p className="font-bold text-white">Recharge in seconds</p>
+                <p className="mt-1 text-sm text-night-text">UPI, cards or netbanking. Minimum {formatPaise(price.minRechargePaise)}.</p>
+                <ul className="mt-5 grid grid-cols-2 gap-3">
+                  {price.presetsPaise.map((p) => (
+                    <li key={p} className="rounded-xl border border-white/12 bg-white/[0.04] px-3 py-3 text-center">
+                      <span className="block text-lg font-bold text-white">{formatPaise(p)}</span>
+                      <span className="block text-xs text-night-text">≈ {Math.floor(p / price.ratePaise).toLocaleString("en-IN")} min</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-5 text-sm text-night-text">Low-balance alerts by email, and a full statement of every recharge and every call.</p>
+              </div>
             </div>
-            <p className="mt-5 text-center text-sm text-night-text"><Link href="/pricing" className="font-semibold text-accent hover:underline">Compare plans</Link> · pay with Razorpay (UPI, cards) or Stripe</p>
+            <p className="mt-5 text-center text-sm text-night-text"><Link href="/pricing" className="font-semibold text-accent hover:underline">See pricing details</Link> · secure payments by Razorpay</p>
           </div>
         </section>
 
@@ -302,10 +316,10 @@ export default function Home() {
               <div className="relative flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between">
                 <div className="max-w-xl">
                   <h2 className="text-[1.8rem] font-bold leading-tight tracking-[-0.03em] sm:text-[2.2rem]">Let your agent take tonight’s calls.</h2>
-                  <p className="mt-3 text-white/85">Create a workspace, add your keys, upload one document and hear your agent answer from it in minutes.</p>
+                  <p className="mt-3 text-white/85">Create a workspace, upload one document and hear your agent answer from it in minutes — no keys, no setup.</p>
                 </div>
                 <div className="flex flex-col gap-3 sm:flex-row">
-                  <Link href="/signup" className="btn btn-lg btn-white">Start free trial <ArrowRight size={17} /></Link>
+                  <Link href="/signup" className="btn btn-lg btn-white">Start free <ArrowRight size={17} /></Link>
                   <OpenBotButton className="btn btn-lg btn-outline-white" />
                 </div>
               </div>

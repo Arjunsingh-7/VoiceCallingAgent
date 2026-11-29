@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import Link from "@/components/PortalLink";
 import { LLM_PROVIDERS, LLM_PROVIDER_IDS, resolveLlm, type LlmProviderId } from "@/lib/ai/providers";
 
 /**

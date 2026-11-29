@@ -98,6 +98,16 @@ model Organization {
   billingCustomerId     String?   @db.VarChar(80)
   billingSubscriptionId String?   @unique @db.VarChar(80)
 
+  /// Prepaid wallet (paise). Recharges add, every billed call minute subtracts. Calls stop at -creditLimitPaise.
+  walletPaise          Int       @default(0)
+  /// Price per billed minute for this workspace (paise); null = the platform default (PlatformConfig).
+  ratePaisePerMin      Int?
+  /// How far below zero the wallet may go before calls stop (paise). 0 = strictly prepaid.
+  creditLimitPaise     Int       @default(0)
+  /// Last low-balance warning (so the owner is not warned on every call).
+  lowBalanceNotifiedAt DateTime?
+  walletTransactions   WalletTransaction[]
+
   users        User[]
   agents       Agent[]
   settings     Settings?
@@ -293,6 +303,9 @@ model Call {
   costCents      Int?
   /// Browser test call (web call) — kept out of business numbers.
   isTest         Boolean       @default(false)
+  /// What the workspace was charged for this call (paise) and the seconds billed; null = not billed yet.
+  billedPaise    Int?
+  billedSeconds  Int?
   messages       CallMessage[]
   tasks          Task[]
   appointments   Appointment[]
@@ -783,4 +796,66 @@ model PhoneNumber {
   updatedAt         DateTime     @updatedAt
 
   @@index([organizationId])
+}
+
+
+/// Wallet ledger: one row per recharge, call charge or manual adjustment. amountPaise is + for credit, - for debit.
+/// A call is charged at most once (callId unique); a payment is credited at most once (reference unique).
+model WalletTransaction {
+  id                String       @id @default(uuid()) @db.Uuid
+  organizationId    Int
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// recharge | call | adjustment | bonus | refund
+  kind              String       @db.VarChar(16)
+  amountPaise       Int
+  balanceAfterPaise Int
+  callId            Int?         @unique
+  billedSeconds     Int?
+  ratePaisePerMin   Int?
+  /// Payment id (razorpay:pay_…) or another unique reference for idempotent credits.
+  reference         String?      @unique @db.VarChar(120)
+  note              String?      @db.VarChar(300)
+  /// Platform admin who made a manual adjustment.
+  createdById       Int?
+  createdAt         DateTime     @default(now())
+
+  @@index([organizationId, createdAt])
+}
+
+/// Platform-wide commercial settings, edited by the platform owner (Admin → Pricing). A single row (id 1).
+model PlatformConfig {
+  id                  Int      @id @default(1)
+  /// Default price per billed minute (paise) for workspaces without their own rate. 600 = Rs 6/min.
+  defaultRatePaise    Int      @default(600)
+  /// Billing step in seconds: 60 = every started minute, 1 = per second.
+  billingStepSeconds  Int      @default(60)
+  /// Smallest recharge a customer can make (paise).
+  minRechargePaise    Int      @default(50000)
+  /// Free credit for a new workspace (paise) so it can try the product.
+  welcomeCreditPaise  Int      @default(5000)
+  /// Warn the workspace owner below this balance (paise).
+  lowBalancePaise     Int      @default(20000)
+  /// Browser test calls use real minutes; charge them like other calls.
+  billTestCalls       Boolean  @default(true)
+  /// GST added on top of a recharge, in percent (0 = prices include tax).
+  gstPercent          Int      @default(0)
+  updatedAt           DateTime @updatedAt
+}
+
+/// Backend faults for the platform owner's Support & Health console. Privacy: only the workspace id, the area
+/// and a scrubbed message (phone numbers, emails, links and tokens removed) — never customer data.
+model OpsEvent {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId Int?
+  /// webhook | tool | call | dialer | sync | analysis | automation | wallet | payment | numbers | test_call | other
+  area           String   @db.VarChar(40)
+  /// error | warn
+  level          String   @default("error") @db.VarChar(10)
+  message        String   @db.VarChar(500)
+  /// Call id in this app (a number only) to look the fault up without opening the conversation.
+  callId         Int?
+  createdAt      DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([organizationId, createdAt])
 }

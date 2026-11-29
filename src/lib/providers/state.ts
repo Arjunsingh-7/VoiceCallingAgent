@@ -7,7 +7,7 @@ import { PROVIDERS, REST_MINUTES, parseOrder, usableProviders, type FailureKind,
 /** Is each provider set up for this agent (default: the default agent) — keys saved + ids filled in? */
 export async function providerSetup(org: Org, agent?: Agent): Promise<Record<ProviderId, { configured: boolean; missing: string[] }>> {
   const s = await getSettings(org.id);
-  const k = orgKeys(org, s);
+  const k = (await orgKeys(org, s));
   const a = agent ?? (await defaultAgent(org));
   const vapiMissing = [...(k.vapiApiKey ? [] : ["Vapi API key"]), ...(a.vapiAssistantId ? [] : ["assistant (Connect Vapi)"]), ...(a.vapiPhoneNumbers ? [] : ["phone number"])];
   const dograhMissing = [...(k.dograhApiKey ? [] : ["Dograh API key"]), ...(a.dograhAgentUuid ? [] : ["Dograh agent UUID"])];

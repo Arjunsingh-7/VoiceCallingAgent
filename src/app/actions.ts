@@ -71,12 +71,10 @@ export async function login(_prev: FormState, formData: FormData): Promise<FormS
 
 export async function logout(formData?: FormData) {
   (await cookies()).set(SESSION_COOKIE, "", clearedSessionCookie);
-  // "Sign out and create a new account" / "use another account" on auth pages stay on that form;
-  // normal sign-out from the app redirects to the landing page.
+  // Signing out lands on the public website. "Sign out and use another account" on the sign-in / sign-up
+  // pages returns to that form instead.
   const to = formData?.get("to");
-  if (to === "signup") redirect("/signup");
-  if (to === "login") redirect("/login");
-  redirect("/");
+  redirect(to === "signup" ? "/signup" : to === "login" ? "/login" : "/");
 }
 
 // ---------------------------------------------------------------- create an account
@@ -121,7 +119,7 @@ export async function signup(_prev: FormState, formData: FormData): Promise<Form
   await audit(org.id, user.id, "signup", "Organization", org.id, { ip, industry: d.industry });
   // No automatic sign-in: the form flips to "Sign in" with the e-mail filled in, and the person signs in
   // with the password they just chose (the welcome step opens after the first sign-in).
-  return { created: true, ok: "Your workspace is ready. Sign in with your new password to start the 14-day trial.", email: d.email };
+  return { created: true, ok: "Your workspace is ready. Sign in with your new password to train your first agent.", email: d.email };
 }
 
 // ---------------------------------------------------------------- forgot / reset password

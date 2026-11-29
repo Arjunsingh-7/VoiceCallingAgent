@@ -41,9 +41,12 @@ export async function createVapiCall(input: {
   customer: { number: string; name?: string };
   variableValues?: Record<string, string>;
   name?: string;
+  /** Longest the call may run (the wallet pays for this much). */
+  maxDurationSeconds?: number;
+  metadata?: Record<string, unknown>;
 }): Promise<{ id: string; status?: string }> {
   const key = input.apiKey?.trim();
-  if (!key) throw new VapiError("No Vapi API key saved for this account (Settings → Integrations)", 401);
+  if (!key) throw new VapiError("The voice service is not set up yet", 401);
   let res: Response;
   try {
     res = await fetch(`${BASE}/call`, {
@@ -53,7 +56,9 @@ export async function createVapiCall(input: {
         assistantId: input.assistantId,
         phoneNumberId: input.phoneNumberId,
         customer: { number: input.customer.number, ...(input.customer.name ? { name: input.customer.name.slice(0, 40) } : {}) },
-        ...(input.variableValues ? { assistantOverrides: { variableValues: input.variableValues } } : {}),
+        ...(input.variableValues || input.maxDurationSeconds || input.metadata
+          ? { assistantOverrides: { ...(input.variableValues ? { variableValues: input.variableValues } : {}), ...(input.maxDurationSeconds ? { maxDurationSeconds: input.maxDurationSeconds } : {}), ...(input.metadata ? { metadata: input.metadata } : {}) } }
+          : {}),
         ...(input.name ? { name: input.name.slice(0, 40) } : {}),
       }),
       signal: AbortSignal.timeout(10_000),

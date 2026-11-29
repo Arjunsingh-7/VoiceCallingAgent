@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/PortalLink";
 import { Activity, ArrowDownToLine, ArrowUpFromLine, CircleCheck, CircleX, ListTree, Plug, RotateCw, Workflow } from "lucide-react";
 import { requireUser } from "@/lib/auth/guard";
 import { requireEntitlement } from "@/lib/billing/entitlement";

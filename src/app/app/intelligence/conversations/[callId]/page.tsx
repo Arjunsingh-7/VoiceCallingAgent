@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/PortalLink";
 import { notFound } from "next/navigation";
 import { ArrowLeft, PhoneCall } from "lucide-react";
 import { requireUser } from "@/lib/auth/guard";

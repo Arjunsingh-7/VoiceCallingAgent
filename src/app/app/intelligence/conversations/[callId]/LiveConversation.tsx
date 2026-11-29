@@ -1,6 +1,8 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useRef, useState } from "react";
+import { useFormAction as useActionState } from "@/lib/use-form-action";
+
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, BadgeCheck, CircleCheck, History, MessageSquareText, Sparkles, Target } from "lucide-react";
 import { ANSWER_STATUSES, ANSWER_STATUS_LABEL, LEAD_STATUS_LABEL, type AnswerStatus, type LeadStatus } from "@/lib/intel/types";
 import { cn } from "@/lib/util";

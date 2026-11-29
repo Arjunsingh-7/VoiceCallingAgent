@@ -42,11 +42,11 @@ export default function FeaturesPage() {
         <Section title="The CRM behind the calls">
           <Prose>
             <p>Every caller becomes a <strong>contact</strong> with status, tags, company, city, consent date and notes. The agent fills these in while it talks, for example after a caller spells out an email address. Staff can edit, import CSV files of up to five thousand rows, or remove a contact entirely.</p>
-            <p>Each <strong>call</strong> keeps its transcript as a chat view, the audio recording, an AI summary, the outcome, the duration and the provider cost. Calls still in progress refresh every few seconds, so a supervisor can watch the result arrive.</p>
+            <p>Each <strong>call</strong> keeps its transcript as a chat view, the audio recording, an AI summary, the outcome, the duration and what it cost from your wallet. Calls still in progress refresh every few seconds, so a supervisor can watch the result arrive.</p>
             <h3>Outcomes that mean something</h3>
             <p>Results are ranked so the most important one wins: a booked appointment outweighs a mere ‘interested’, while a final ‘not interested’ cancels an earlier callback request. Contact status follows the outcome but never downgrades a won deal or a Do-Not-Call flag.</p>
             <h3>Dashboard</h3>
-            <p>Today’s calls, answered share, upcoming appointments, overdue follow-ups, a seven-day chart and month-to-date spend against your budget. Browser test calls are excluded so the figures reflect real customers.</p>
+            <p>Today’s calls, answered share, upcoming appointments, overdue follow-ups, a seven-day chart and your wallet balance with the minutes it still buys. Browser test calls are excluded so the figures reflect real customers.</p>
           </Prose>
         </Section>
 

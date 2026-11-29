@@ -15,7 +15,8 @@ export type DemoAgentInfo = {
   greeting: string;
   greetingHi: string;
   suggestions: string[];
-  live: { assistantId: string } | null;
+  /** The live AI voice call is available for this industry (it is created on the server). */
+  live: { available: true } | null;
 };
 
 type Msg = { role: "bot" | "user"; text: string; final?: boolean };
@@ -70,7 +71,33 @@ function speak(text: string, onStart: () => void, onEnd: () => void) {
   });
 }
 
-export function DemoBot({ agents, initial, publicKey }: { agents: DemoAgentInfo[]; initial?: string; publicKey: string | null }) {
+/**
+ * The agent's reply: the AI brain (/api/demo/chat, grounded on the business facts, built-in FAQ bot as its
+ * own fallback), and the built-in bot directly (/api/demo/ask) if that request fails.
+ */
+async function askAgent(industry: string, lang: Lang, state: State, history: { role: "bot" | "user"; text: string }[]): Promise<{ reply: string; state?: State }> {
+  const messages = history.slice(-12).map((m) => ({ role: m.role === "bot" ? "assistant" : "user", content: m.text }));
+  const message = history[history.length - 1]?.text ?? "";
+  const tries: [string, unknown][] = [
+    ["/api/demo/chat", { industry, lang, state, messages }],
+    ["/api/demo/ask", { industry, lang, state, message }],
+  ];
+  let lastError = "The agent could not answer right now. Please try again.";
+  for (const [url, body] of tries) {
+    try {
+      const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const data = (await res.json().catch(() => ({}))) as { reply?: string; state?: State; error?: string };
+      if (res.ok && data.reply) return { reply: data.reply, state: data.state };
+      if (res.status === 429) throw new Error(data.error ?? "Too many messages. Please wait a few minutes.");
+      if (data.error) lastError = data.error;
+    } catch (e) {
+      if (e instanceof Error && /Too many/.test(e.message)) throw e;
+    }
+  }
+  throw new Error(lastError);
+}
+
+export function DemoBot({ agents, initial }: { agents: DemoAgentInfo[]; initial?: string }) {
   const [industry, setIndustry] = useState(agents.some((a) => a.industry === initial) ? initial! : agents[0].industry);
   const agent = agents.find((a) => a.industry === industry)!;
   const [lang, setLang] = useState<Lang>("auto");
@@ -87,6 +114,8 @@ export function DemoBot({ agents, initial, publicKey }: { agents: DemoAgentInfo[
   const box = useRef<HTMLOListElement>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
+  const msgsRef = useRef(msgs);
+  msgsRef.current = msgs;
 
   // Choose the industry from ?industry=… (links from the solution pages).
   useEffect(() => {
@@ -120,9 +149,7 @@ export function DemoBot({ agents, initial, publicKey }: { agents: DemoAgentInfo[
     setMsgs((m) => [...m, { role: "user", text: message }]);
     setThinking(true);
     try {
-      const res = await fetch("/api/demo/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ industry, message, lang, state: stateRef.current }) });
-      const data = (await res.json()) as { reply?: string; state?: State; error?: string };
-      if (!res.ok || !data.reply) throw new Error(data.error ?? "The demo could not answer right now.");
+      const data = await askAgent(industry, lang, stateRef.current, [...msgsRef.current, { role: "user", text: message }]);
       setState(data.state ?? { step: null, answers: {} });
       setMsgs((m) => [...m, { role: "bot", text: data.reply! }]);
       if (voiceOn) speak(data.reply, () => setSpeaking(true), () => setSpeaking(false));
@@ -257,13 +284,13 @@ export function DemoBot({ agents, initial, publicKey }: { agents: DemoAgentInfo[
         </div>
       </div>
 
-      {agent.live && publicKey && <LiveCall key={agent.industry} publicKey={publicKey} assistantId={agent.live.assistantId} agentName={agent.agentName} />}
+      {agent.live && <LiveCall key={agent.industry} industry={agent.industry} agentName={agent.agentName} />}
     </div>
   );
 }
 
-/** The real AI voice agent (Vapi web call, the same voice stack as phone calls). Max 3 minutes. */
-function LiveCall({ publicKey, assistantId, agentName }: { publicKey: string; assistantId: string; agentName: string }) {
+/** The real AI voice agent (the same voice stack as phone calls), created on the server. Max 3 minutes. */
+function LiveCall({ industry, agentName }: { industry: string; agentName: string }) {
   const vapi = useRef<Vapi | null>(null);
   const [state, setState] = useState<"idle" | "connecting" | "live" | "ended">("idle");
   const [lines, setLines] = useState<Msg[]>([]);
@@ -279,7 +306,7 @@ function LiveCall({ publicKey, assistantId, agentName }: { publicKey: string; as
     try {
       if (!vapi.current) {
         const { default: VapiClient } = await import("@vapi-ai/web");
-        const v = new VapiClient(publicKey, undefined, { avoidEval: true });
+        const v = new VapiClient("server-created-call", undefined, { avoidEval: true });
         v.on("call-start", () => setState("live"));
         v.on("call-end", () => setState("ended"));
         v.on("error", () => { setError("The live call could not start. Check the microphone permission, or try again later."); setState("ended"); });
@@ -294,7 +321,15 @@ function LiveCall({ publicKey, assistantId, agentName }: { publicKey: string; as
         });
         vapi.current = v;
       }
-      await vapi.current.start(assistantId);
+      const res = await fetch("/api/demo/call", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ industry }) });
+      const made = (await res.json().catch(() => ({}))) as { id?: string; webCallUrl?: string; error?: string };
+      if (!res.ok || !made.webCallUrl) {
+        setError(made.error ?? "The live call could not start. Try again in a moment.");
+        setState("idle");
+        return;
+      }
+      await vapi.current.reconnect({ webCallUrl: made.webCallUrl, id: made.id });
+      setState((st) => (st === "connecting" ? "live" : st));
     } catch {
       setError("The live call could not start. Try again in a moment.");
       setState("idle");

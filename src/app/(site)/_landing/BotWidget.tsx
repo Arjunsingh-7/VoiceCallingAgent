@@ -26,8 +26,34 @@ type Lang = "auto" | "en" | "hi";
 const TEASER_KEY = "mv-bot-teaser";
 
 /**
- * Floating "talk to the bot" widget for the landing page. It chats with the keyless demo brain
- * (POST /api/demo/ask): built-in example businesses, nothing stored. Voice input uses the browser's speech
+ * The agent's reply: the AI brain (/api/demo/chat, grounded on the business facts, built-in FAQ bot as its
+ * own fallback), and the built-in bot directly (/api/demo/ask) if that request fails.
+ */
+async function askAgent(industry: string, lang: Lang, state: State, history: { role: "bot" | "user"; text: string }[]): Promise<{ reply: string; state?: State }> {
+  const messages = history.slice(-12).map((m) => ({ role: m.role === "bot" ? "assistant" : "user", content: m.text }));
+  const message = history[history.length - 1]?.text ?? "";
+  const tries: [string, unknown][] = [
+    ["/api/demo/chat", { industry, lang, state, messages }],
+    ["/api/demo/ask", { industry, lang, state, message }],
+  ];
+  let lastError = "The agent could not answer right now. Please try again.";
+  for (const [url, body] of tries) {
+    try {
+      const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const data = (await res.json().catch(() => ({}))) as { reply?: string; state?: State; error?: string };
+      if (res.ok && data.reply) return { reply: data.reply, state: data.state };
+      if (res.status === 429) throw new Error(data.error ?? "Too many messages. Please wait a few minutes.");
+      if (data.error) lastError = data.error;
+    } catch (e) {
+      if (e instanceof Error && /Too many/.test(e.message)) throw e;
+    }
+  }
+  throw new Error(lastError);
+}
+
+/**
+ * Floating "talk to the bot" widget for the landing page. It chats with the demo agent's AI brain
+ * (POST /api/demo/chat, built-in FAQ bot as fallback): example businesses, nothing stored. Voice input uses the browser's speech
  * recognition where the page allows the microphone; replies can be spoken with the device's voices.
  */
 export function BotWidget({ agents, initial = "real_estate" }: { agents: BotAgent[]; initial?: string }) {
@@ -52,6 +78,8 @@ export function BotWidget({ agents, initial = "real_estate" }: { agents: BotAgen
   const restoreFocus = useRef(false);
   const stateRef = useRef(state);
   stateRef.current = state;
+  const msgsRef = useRef(msgs);
+  msgsRef.current = msgs;
 
   useEffect(() => {
     setCanListen(Boolean(recognitionCtor()) && microphoneAllowed());
@@ -117,9 +145,7 @@ export function BotWidget({ agents, initial = "real_estate" }: { agents: BotAgen
     setMsgs((m) => [...m, { role: "user", text: message }]);
     setThinking(true);
     try {
-      const res = await fetch("/api/demo/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ industry, message, lang, state: stateRef.current }) });
-      const data = (await res.json().catch(() => ({}))) as { reply?: string; state?: State; error?: string };
-      if (!res.ok || !data.reply) throw new Error(data.error ?? "The bot could not answer right now.");
+      const data = await askAgent(industry, lang, stateRef.current, [...msgsRef.current, { role: "user", text: message }]);
       setState(data.state ?? { step: null, answers: {} });
       setMsgs((m) => [...m, { role: "bot", text: data.reply! }]);
       if (voiceOn) speak(data.reply, () => {}, () => {});

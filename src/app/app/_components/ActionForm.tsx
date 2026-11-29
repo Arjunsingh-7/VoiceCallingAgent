@@ -1,7 +1,10 @@
 "use client";
 
-import { useActionState, useTransition } from "react";
+import { useFormAction as useActionState } from "@/lib/use-form-action";
+
+import { useEffect } from "react";
 import { CircleCheck } from "lucide-react";
+import { ensureFreshPage } from "./fresh-page";
 import type { ActionState } from "../actions";
 
 /** A form wired to a server action that shows "Saved" / an error under it. `inline` = one small button (tables). */
@@ -27,12 +30,15 @@ export function ActionForm({
   variant?: "" | "btn-ghost" | "btn-danger";
 }) {
   const [state, run, pending] = useActionState(action, undefined);
-  const [, startTransition] = useTransition();
+  // Saved: make sure the page shows the fresh data (reloads once if the re-render got stuck).
+  useEffect(() => {
+    if (state?.ok) void ensureFreshPage(state.ok);
+  }, [state]);
   // Submit without React's automatic form reset, so a failed save keeps what the user typed.
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
-    startTransition(() => run(fd));
+    void run(fd);
   };
   if (inline) {
     return (

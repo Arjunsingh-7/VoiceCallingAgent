@@ -1,4 +1,5 @@
 import "server-only";
+import { friendlyEndedReason } from "./white-label";
 import type { Direction, Outcome, Prisma } from "@prisma/client";
 import type { Org } from "./org";
 import { agentById, resolveAgent } from "./agents";
@@ -13,6 +14,8 @@ import { runAfterResponse } from "./automation/schedule";
 import { emitEvent } from "./automation/events";
 import { kickAutomation } from "./automation/deliver";
 import { analyzeCall } from "./intel/analyze";
+import { chargeCall } from "./wallet";
+import { logOps } from "./ops";
 import { recordLiveAnswer } from "./intel/answers";
 import { conversationPayload } from "./intel/payload";
 import { questionnaireForAgent } from "./intel/questionnaire";
@@ -168,11 +171,13 @@ export async function onStatusUpdate(org: Org, ref: CallRef | null, status: stri
 }
 
 type CallRow = { id: number; direction: Direction; provider: string; agentId: number | null; contactId: number | null; fromNumber: string | null; toNumber: string | null; isTest: boolean; startedAt: Date };
-/** The small call summary sent with call.started / call.failed (the full conversation comes with call.completed). */
+/**
+ * The small call summary sent with call.started / call.failed (the full conversation comes with call.completed).
+ * White-label: the voice platform behind the call is never named in customer webhooks.
+ */
 const callBrief = (row: CallRow) => ({
   callId: row.id,
   direction: row.direction,
-  provider: row.provider,
   agentId: row.agentId,
   contactId: row.contactId,
   from: row.fromNumber,
@@ -225,7 +230,7 @@ export async function onEndOfCall(org: Org, ref: CallRef | null, r: CallReport) 
   if (row.contactId && !row.isTest) await settleContact(org, row.contactId, outcome, r.customerSpoke);
   await logCallEvent(org, row.id, "status", { status: "ended", endedReason: r.endedReason });
   if (FAILED_OUTCOMES.includes(outcome)) {
-    await emitEvent(org, "call.failed", { ...callBrief(row), outcome, endedReason: r.endedReason ?? null, stage: "call" }, `${row.id}`).catch(() => 0);
+    await emitEvent(org, "call.failed", { ...callBrief(row), outcome, endedReason: friendlyEndedReason(r.endedReason), stage: "call" }, `${row.id}`).catch(() => 0);
     kickAutomation();
   }
   if (r.structuredData !== undefined || r.successEvaluation !== undefined) {
@@ -234,6 +239,8 @@ export async function onEndOfCall(org: Org, ref: CallRef | null, r: CallReport) 
   // Post-call intelligence runs after the webhook has answered (it can take a few seconds); a failure never
   // affects the call record. Only this end-of-call path marks a call complete.
   runAfterResponse("intel analyze", () => analyzeCall(org, row.id));
+  // Charge the prepaid wallet once, from the provider's own record of the call length.
+  runAfterResponse("wallet charge", () => chargeCall(org, row.id).catch((e) => logOps("wallet", e, { orgId: org.id, callId: row.id })));
 }
 
 /** Contact status follows the call, but a booked appointment, a won deal or Do-Not-Call is never downgraded. */

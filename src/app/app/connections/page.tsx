@@ -1,16 +1,15 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/PortalLink";
 import { Bot, Brain, CreditCard, ExternalLink, Mic, PhoneCall, PlugZap, Workflow } from "lucide-react";
 import {
   CONNECTIONS, CONNECTION_GROUPS, LLM_PROVIDERS, LLM_PROVIDER_IDS, SIP_CARRIERS,
   type Connection, type ConnectionGroup,
 } from "@/lib/ai/providers";
-import { requireUser } from "@/lib/auth/guard";
+import { requirePlatformAdmin } from "@/lib/auth/platform";
 import { razorpayKeys, stripeKeys } from "@/lib/billing/provider-config";
 import { connectionValues } from "@/lib/ai/connection-values";
 import { decrypt, masked } from "@/lib/crypto";
 import { llmKey, loadOrg, orgKeys } from "@/lib/org";
-import { ADMINS } from "@/lib/roles";
 import { getSettings, type AppSettings } from "@/lib/settings";
 import { ActionForm } from "../_components/ActionForm";
 import { Badge, Card, CardHeader, PageTitle } from "../_components/ui";
@@ -24,10 +23,10 @@ const GROUP_ICON: Record<ConnectionGroup, typeof Bot> = { "voice-platform": Phon
 type CredState = { id?: string; error?: string; at?: string };
 
 export default async function ConnectionsPage() {
-  const user = await requireUser(ADMINS);
+  const user = await requirePlatformAdmin();
   const org = (await loadOrg(user.orgId))!;
   const s = await getSettings(user.orgId);
-  const keys = orgKeys(org, s);
+  const keys = (await orgKeys(org, s));
   const values = connectionValues(keys);
   const fieldValue = (name: string) => values[name] ?? null;
   const [numbers, integrations, tokens] = await Promise.all([

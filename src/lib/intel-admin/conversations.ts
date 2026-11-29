@@ -169,7 +169,7 @@ export async function getConversation(db: TenantDb, callId: number, opts: { hist
     where: { id: callId },
     select: {
       id: true, direction: true, status: true, startedAt: true, answeredAt: true, endedAt: true, durationSec: true, endedReason: true, outcome: true,
-      summary: true, recordingUrl: true, isTest: true, fromNumber: true, toNumber: true, provider: true,
+      summary: true, recordingUrl: true, isTest: true, fromNumber: true, toNumber: true,
       contact: { select: { id: true, name: true, phone: true, email: true } },
       agent: { select: { id: true, name: true, agentName: true, questionnaireId: true } },
       analysis: true,

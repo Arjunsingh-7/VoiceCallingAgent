@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
-import { ExternalLink, FileSpreadsheet, ScrollText, Trash2, Webhook } from "lucide-react";
+import { Download, ExternalLink, FileSpreadsheet, ScrollText, Trash2, Webhook } from "lucide-react";
 import { requireUser } from "@/lib/auth/guard";
 import { orgEntitlement } from "@/lib/billing/entitlement";
 import { BASE_COLUMNS, questionColumnKey } from "@/lib/exports/rows";
+import { SHEET_COLUMNS } from "@/lib/integrations/n8n-template";
 import { googleOAuthConfigured, googleServiceAccountEmail, integrationHealth, listIntegrations } from "@/lib/integrations/store";
 import { ADMINS, MANAGERS } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
@@ -101,6 +102,20 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
               <div className="mt-3"><WebhookForm /></div>
             </details>
           )}
+          <details className="mt-4 rounded-xl border border-line bg-card p-4">
+            <summary className="cursor-pointer text-sm font-semibold text-ink">Connect n8n in 3 minutes (ready-made workflows)</summary>
+            <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-ink-2">
+              <li>Download a workflow below and import it in n8n (Workflows → Import from file).</li>
+              <li><b>Calls → Google Sheet:</b> copy the n8n webhook node&apos;s <b>Production URL</b>, add it above with the event <code>call.completed</code>, then paste the signing secret into the &ldquo;Sign body (HMAC)&rdquo; node and pick your sheet. Row 1 of the sheet needs these titles: <span className="text-muted">{SHEET_COLUMNS.join(", ")}</span>.</li>
+              <li><b>New lead → call:</b> create a read+write token on the <b>API &amp; Tokens</b> page, add it in n8n as Header Auth (<code>Authorization</code> = <code>Bearer mv_…</code>).</li>
+              <li>Activate the workflow, press <b>Test</b> here, then make a test call. Download the sheet as Excel any time (File → Download → .xlsx).</li>
+            </ol>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <a href="/api/integrations/n8n-template?kind=calls-to-sheet" download className="btn btn-ghost h-9 text-sm"><Download size={15} /> Calls → Google Sheet</a>
+              <a href="/api/integrations/n8n-template?kind=lead-to-call" download className="btn btn-ghost h-9 text-sm"><Download size={15} /> New lead → call</a>
+            </div>
+            <p className="mt-2 text-xs text-muted">n8n must be reachable on a public https address (n8n Cloud or your own domain); localhost is refused.</p>
+          </details>
         </Card>
         <Card>
           <CardHeader title="Google Sheets" sub="One row per call, updated in place by Call ID" icon={FileSpreadsheet} />

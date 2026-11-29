@@ -1,4 +1,5 @@
 import "server-only";
+import { creditWallet, platformConfig } from "./wallet";
 import { encrypt, randomToken } from "./crypto";
 import { prisma } from "./db";
 import { hashPassword } from "./auth/password";
@@ -33,6 +34,13 @@ export async function createOrganization(input: { company: string; industry?: st
     const user = await tx.user.create({ data: { organizationId: org.id, email: input.email, name: input.name, role: "SUPER_ADMIN", passwordHash } });
     return { org, user };
   });
+  // Free starting credit (Admin → Pricing) so a new workspace can try real calls before its first recharge.
+  const cfg = await platformConfig().catch(() => null);
+  if (cfg && cfg.welcomeCreditPaise > 0) {
+    await creditWallet(org.id, { kind: "bonus", amountPaise: cfg.welcomeCreditPaise, reference: `welcome:${org.id}`, note: "Welcome credit" }).catch((e) => {
+      console.warn("[welcome credit]", org.id, e instanceof Error ? e.message : e);
+    });
+  }
   return { org, user };
 }
 

@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/PortalLink";
 import type { Prisma } from "@prisma/client";
 import { requireUser } from "@/lib/auth/guard";
+import { isPlatformAdmin } from "@/lib/auth/platform";
+import { friendlyEndedReason } from "@/lib/white-label";
+import { formatPaise } from "@/lib/wallet-math";
 import { formatPhone } from "@/lib/phone";
 import { getSettings } from "@/lib/settings";
 import { duration, formatDateTime, usd } from "@/lib/util";
@@ -19,6 +22,7 @@ const numberOf = (c: { contact: { phone: string } | null; toNumber: string | nul
 
 export default async function CallsPage({ searchParams }: { searchParams: Promise<{ dir?: string; outcome?: string; page?: string; tests?: string; agent?: string }> }) {
   const user = await requireUser();
+  const platform = await isPlatformAdmin(user);
   const db = user.db;
   const s = await getSettings(user.orgId);
   const sp = await searchParams;
@@ -80,7 +84,7 @@ export default async function CallsPage({ searchParams }: { searchParams: Promis
             </ul>
             <div className="hidden overflow-x-auto md:block">
               <table className="table">
-                <thead><tr><th>Contact</th><th>Type</th>{agents.length > 1 && <th>Agent</th>}<th>Via</th><th>When</th><th>Length</th><th>Result</th><th>Summary</th><th>Cost</th></tr></thead>
+                <thead><tr><th>Contact</th><th>Type</th>{agents.length > 1 && <th>Agent</th>}{platform && <th>Via</th>}<th>When</th><th>Length</th><th>Result</th><th>Summary</th><th>Cost</th></tr></thead>
                 <tbody>
                   {calls.map((c) => (
                     <tr key={c.id}>
@@ -95,12 +99,12 @@ export default async function CallsPage({ searchParams }: { searchParams: Promis
                       </td>
                       <td><Badge tone={DIRECTION_TONE[c.direction] ?? "grey"}>{DIRECTION[c.direction]}</Badge></td>
                       {agents.length > 1 && <td className="max-w-40 truncate text-sm font-semibold text-ink-2">{c.agent?.name ?? "—"}</td>}
-                      <td><Badge tone={c.provider === "dograh" ? "violet" : "sky"}>{c.provider === "dograh" ? "Dograh" : "Vapi"}</Badge></td>
+                      {platform && <td><Badge tone={c.provider === "dograh" ? "violet" : "sky"}>{c.provider === "dograh" ? "Dograh" : "Vapi"}</Badge></td>}
                       <td className="whitespace-nowrap text-sm">{formatDateTime(c.startedAt, s.timezone)}</td>
                       <td className="digits text-sm">{duration(c.durationSec)}</td>
                       <td><OutcomeBadge outcome={c.outcome} status={c.status} /></td>
-                      <td className="max-w-80"><Link href={`/app/calls/${c.id}`} className="line-clamp-2 text-sm text-ink-2">{c.summary || c.endedReason || "—"}</Link></td>
-                      <td className="text-sm text-muted">{c.costCents != null ? usd(c.costCents) : "—"}</td>
+                      <td className="max-w-80"><Link href={`/app/calls/${c.id}`} className="line-clamp-2 text-sm text-ink-2">{c.summary || (platform ? c.endedReason : friendlyEndedReason(c.endedReason)) || "—"}</Link></td>
+                      <td className="whitespace-nowrap text-sm text-muted">{platform ? (c.costCents != null ? usd(c.costCents) : "—") : c.billedPaise != null ? formatPaise(c.billedPaise) : "—"}</td>
                     </tr>
                   ))}
                 </tbody>

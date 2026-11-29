@@ -16,7 +16,7 @@ describe("add phone number", () => {
     if (!r.success) return;
     expect(r.data).toMatchObject({ provider: "twilio", number: "+919876543210" });
     expect(credentialBody(r.data, noKeys, "n")).toBeNull();
-    expect(phoneNumberBody(r.data, opts)).toMatchObject({ provider: "twilio", number: "+919876543210", assistantId: "asst-1", smsEnabled: false });
+    expect(phoneNumberBody(r.data, opts)).toMatchObject({ provider: "twilio", number: "+919876543210", assistantId: null, smsEnabled: false });
   });
   it("rejects a bad Twilio SID and a number without a country code", () => {
     const r = parseAddNumberForm(form({ provider: "twilio", number: "9876543210", twilioAccountSid: "XX1", twilioAuthToken: "t".repeat(32) }));

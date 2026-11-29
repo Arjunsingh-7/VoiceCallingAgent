@@ -42,10 +42,10 @@ async function twilio(sid: string, token: string, path: string, form?: Record<st
 export async function syncVapi(org: Org, onlyAgentId?: number): Promise<string[]> {
   const log: string[] = [];
   const s = await getSettings(org.id);
-  const keys = orgKeys(org, s);
-  if (!keys.vapiApiKey) throw new Error("Save your Vapi private API key first.");
+  const keys = (await orgKeys(org, s));
+  if (!keys.vapiApiKey) throw new Error(org.usePlatformKeys ? "Save your Vapi private API key first." : "The voice service is not set up yet. Please contact support.");
   const site = siteUrl();
-  if (!/^https:\/\//.test(site) || /localhost|127\.0\.0\.1/.test(site)) throw new Error("APP_URL must be the public https address of this app (Vapi cannot reach localhost).");
+  if (!/^https:\/\//.test(site) || /localhost|127\.0\.0\.1/.test(site)) throw new Error(org.usePlatformKeys ? "APP_URL must be the public https address of this app (Vapi cannot reach localhost)." : "The voice service is not available on this server address yet. Please contact support.");
   const agents = (await listAgents(org)).filter((a) => !onlyAgentId || a.id === onlyAgentId);
   if (!agents.length) throw new Error("No active agent to connect.");
   const secret = await ensureWebhookSecret(org.id);
@@ -64,7 +64,8 @@ export async function syncVapi(org: Org, onlyAgentId?: number): Promise<string[]
   log.push(`${toolIds.length} tools ready (knowledge search, lead details, booking, callback, follow-up, Do-Not-Call, outcome, record answer).`);
 
   // Bring-your-own AI / voice keys from Connections → Vapi credentials. Optional and never blocks Connect.
-  await syncCredentials(key, org.id, s, log).catch((e) => {
+  // Only the platform owner's keys are registered: every workspace calls through the platform's accounts.
+  if (org.usePlatformKeys) await syncCredentials(key, org.id, s, log).catch((e) => {
     log.push(`Your own AI / voice keys were not sent to Vapi this time (${e instanceof Error ? scrub(e.message) : "error"}). Calls still work.`);
   });
 
@@ -100,7 +101,8 @@ export async function syncVapi(org: Org, onlyAgentId?: number): Promise<string[]
       phoneIds = [];
       for (const n of numbers) {
         const match = (Array.isArray(vapiNumbers) ? vapiNumbers : []).find((p) => p.number === n);
-        const body = { assistantId: assistant.id, server, name: `${a.name} ${n}`.slice(0, 40) };
+        // assistant-request routing: the app picks the agent and checks the wallet on every inbound call.
+        const body = { assistantId: null, server, name: `${a.name} ${n}`.slice(0, 40) };
         const pn = match
           ? await vapiApi<PhoneNumber>(key, "PATCH", `/phone-number/${match.id}`, body)
           : await vapiApi<PhoneNumber>(key, "POST", "/phone-number", { provider: "twilio", number: n, twilioAccountSid: keys.twilioAccountSid, twilioAuthToken: keys.twilioAuthToken, smsEnabled: false, ...body });

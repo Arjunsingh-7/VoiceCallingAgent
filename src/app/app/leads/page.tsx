@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/PortalLink";
 import type { Prisma } from "@prisma/client";
 import { Target } from "lucide-react";
 import { requireUser } from "@/lib/auth/guard";

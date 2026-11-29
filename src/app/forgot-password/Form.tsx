@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState } from "react";
+import { useFormAction as useActionState } from "@/lib/use-form-action";
+
 import { requestPasswordReset } from "../actions";
 
 export function ForgotForm() {

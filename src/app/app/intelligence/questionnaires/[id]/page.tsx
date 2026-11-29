@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/PortalLink";
 import { notFound } from "next/navigation";
 import { ArrowDown, ArrowLeft, ArrowUp, Bot, Copy, Eye, ListChecks, Pencil, Plus, Settings2, Target, Trash2 } from "lucide-react";
 import { requireUser } from "@/lib/auth/guard";

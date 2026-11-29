@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/PortalLink";
 import { Lock } from "lucide-react";
 import { ANSWER_STATUS_LABEL, LEAD_STATUS_LABEL, type AnswerStatus, type LeadStatus } from "@/lib/intel/types";
 import { Badge, type Tone } from "../_components/ui";

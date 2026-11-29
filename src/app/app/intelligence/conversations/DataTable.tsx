@@ -1,7 +1,9 @@
 "use client";
 
-import Link from "next/link";
-import { useActionState, useMemo, useState } from "react";
+import { useFormAction as useActionState } from "@/lib/use-form-action";
+
+import Link from "@/components/PortalLink";
+import { useMemo, useState } from "react";
 import { createColumnHelper, rowSelectionFeature, tableFeatures, useTable, type RowSelectionState } from "@tanstack/react-table";
 import { Download } from "lucide-react";
 import { ANSWER_STATUS_LABEL, LEAD_STATUS_LABEL, type AnswerStatus, type LeadStatus } from "@/lib/intel/types";

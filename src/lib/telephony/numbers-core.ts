@@ -117,7 +117,10 @@ export function phoneNumberBody(
   input: AddNumberInput,
   opts: { credentialId: string | null; assistantId: string; server: Record<string, unknown>; name: string },
 ): Record<string, unknown> {
-  const common = { assistantId: opts.assistantId, server: opts.server, name: opts.name.slice(0, 40) };
+  // No fixed assistant: every inbound call asks this app's webhook (assistant-request) which agent answers,
+  // so the wallet is checked and the call length capped before it is answered. `opts.assistantId` is the
+  // agent that answers (kept in this app's records, not on the number).
+  const common = { assistantId: null, server: opts.server, name: opts.name.slice(0, 40) };
   switch (input.provider) {
     case "twilio":
       return { provider: "twilio", number: input.number, twilioAccountSid: input.twilioAccountSid, twilioAuthToken: input.twilioAuthToken, smsEnabled: false, ...common };

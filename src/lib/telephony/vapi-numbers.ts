@@ -29,7 +29,7 @@ export function carrierKeys(s: Awaited<ReturnType<typeof getSettings>>): Carrier
 
 async function vapiKey(org: Org) {
   const s = await getSettings(org.id);
-  const key = orgKeys(org, s).vapiApiKey;
+  const key = (await orgKeys(org, s)).vapiApiKey;
   if (!key) throw new NumberSetupError("Connect Vapi first: save your Vapi private key on the Connections page (Settings → Integrations).");
   return { key, s };
 }
@@ -115,7 +115,8 @@ export async function assignPhoneNumber(org: Org, id: string, agentId: number) {
   const agent = await connectedAgent(org, agentId);
   if (row.vapiPhoneNumberId) {
     const { key } = await vapiKey(org);
-    await vapiApi(key, "PATCH", `/phone-number/${encodeURIComponent(row.vapiPhoneNumberId)}`, { assistantId: agent.vapiAssistantId });
+    // Routing stays with this app (assistant-request), which reads the agent from these records.
+    await vapiApi(key, "PATCH", `/phone-number/${encodeURIComponent(row.vapiPhoneNumberId)}`, { assistantId: null, server: await serverFor(org) });
     if (row.agentId && row.agentId !== agent.id) await setAgentNumber(org, row.agentId, row.vapiPhoneNumberId, false);
     if (row.provider !== "vapi") await setAgentNumber(org, agent.id, row.vapiPhoneNumberId, true);
   }

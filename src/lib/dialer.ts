@@ -1,11 +1,13 @@
 import "server-only";
+import { customerMessage } from "./white-label";
 import { agentById, defaultAgent, listAgents, splitList, type Agent } from "./agents";
-import { orgEntitlement } from "./billing/entitlement";
+import { callsAllowed, orgEntitlement } from "./billing/entitlement";
 import { prisma } from "./db";
 import { loadOrg, orgKeys, type Org } from "./org";
 import { getSettings, type AppSettings } from "./settings";
 import { minutesIn, startOfDay } from "./util";
 import { createVapiCall } from "./vapi";
+import { callAllowance } from "./wallet";
 import { insideWindow, pickNumber, shouldDial } from "./dialer-rules";
 import { createDograhCall, dograhExternalId } from "./providers/dograh";
 import { PROVIDER_LABEL, ProviderError, isOurSide, type FailureKind, type ProviderId } from "./providers/failover";
@@ -56,7 +58,7 @@ export async function dialerStatus(org: Org, now = new Date()): Promise<DialerSt
   const reasons: string[] = [];
   // No calls once the trial / subscription has ended.
   const ent = await orgEntitlement(org.id, now);
-  if (!ent.active) reasons.push(ent.message ?? "Choose a plan to continue calling.");
+  if (!callsAllowed(ent)) reasons.push(ent.message ?? "Recharge your wallet to continue calling.");
   // Ready when at least one agent can call through at least one provider.
   const agents = await listAgents(org);
   const perAgent = await Promise.all(agents.map((a) => activeProviders(org, now, a)));
@@ -73,7 +75,9 @@ export async function dialerStatus(org: Org, now = new Date()): Promise<DialerSt
     org.db.call.count({ where: { endedAt: null, status: { in: LIVE }, isTest: false } }),
     monthSpendCents(org, s, now),
   ]);
-  const budgetCents = s.monthlyBudgetUsd * 100;
+  // The USD provider budget is the platform owner's own safety limit; customer workspaces are limited by
+  // their prepaid wallet instead (checked above through the entitlement).
+  const budgetCents = org.usePlatformKeys ? s.monthlyBudgetUsd * 100 : Number.MAX_SAFE_INTEGER;
   if (spentCents >= budgetCents) reasons.push("Monthly budget reached.");
   const free = Math.max(0, s.maxConcurrent - live);
   return { ready: reasons.length === 0, reasons, live, free, spentCents, budgetCents, inWindow, providers };
@@ -110,7 +114,10 @@ export async function dueContacts(org: Org, limit: number, now = new Date()) {
 export async function dialContact(org: Org, contactId: number, opts: { manual?: boolean; agentId?: number } = {}) {
   const s = await getSettings(org.id);
   const ent = await orgEntitlement(org.id);
-  if (!ent.active) throw new DialError(ent.message ?? "Choose a plan to continue calling.", "auth");
+  if (!callsAllowed(ent)) throw new DialError(ent.message ?? "Recharge your wallet to continue calling.", "auth");
+  // The call is capped at the length the wallet pays for.
+  const allowance = await callAllowance(org.id, 900);
+  if (!allowance.ok) throw new DialError(allowance.message, "auth");
   const contact = await org.db.contact.findUnique({ where: { id: contactId } });
   if (!contact) throw new Error("Contact not found.");
   const chosen = await agentById(org, opts.agentId ?? contact.agentId);
@@ -143,7 +150,7 @@ export async function dialContact(org: Org, contactId: number, opts: { manual?: 
   for (const provider of providers) {
     try {
       if (row.provider !== provider) await org.db.call.update({ where: { id: row.id }, data: { provider } });
-      const placed = await placeWith(org, provider, s, agent, contact.phone, contact.name, contact.id, context);
+      const placed = await placeWith(org, provider, s, agent, contact.phone, contact.name, contact.id, context, allowance.maxSeconds);
       // The webhook may have attached the id already (it can be faster than this response).
       const externalId = provider === "dograh" ? dograhExternalId(org.id, placed.id) : placed.id;
       await org.db.call.updateMany({ where: { id: row.id, externalId: null }, data: { externalId } });
@@ -159,7 +166,7 @@ export async function dialContact(org: Org, contactId: number, opts: { manual?: 
   }
   const reason = errors.map((x) => `${PROVIDER_LABEL[x.provider]}: ${x.message}`).join(" | ");
   await org.db.call.update({ where: { id: row.id }, data: { status: "ended", endedAt: new Date(), outcome: "FAILED", endedReason: reason.slice(0, 80) } });
-  await emitEvent(org, "call.failed", { callId: row.id, direction: "OUTBOUND", contactId, agentId: agent.id, outcome: "FAILED", reason: reason.slice(0, 300), stage: "dial" }, `${row.id}`).catch(() => 0);
+  await emitEvent(org, "call.failed", { callId: row.id, direction: "OUTBOUND", contactId, agentId: agent.id, outcome: "FAILED", reason: customerMessage(reason, "The call could not be placed.").slice(0, 300), stage: "dial" }, `${row.id}`).catch(() => 0);
   kickAutomation();
   const ours = errors.every((x) => isOurSide(x.kind));
   if (ours) {
@@ -169,14 +176,16 @@ export async function dialContact(org: Org, contactId: number, opts: { manual?: 
   throw new DialError(reason || "The call could not be placed.", ours ? errors[errors.length - 1].kind : "request");
 }
 
-async function placeWith(org: Org, provider: ProviderId, s: AppSettings, agent: Agent, phone: string, name: string | null, contactId: number, context: Record<string, string>) {
-  const keys = orgKeys(org, s);
+async function placeWith(org: Org, provider: ProviderId, s: AppSettings, agent: Agent, phone: string, name: string | null, contactId: number, context: Record<string, string>, maxSeconds: number) {
+  const keys = (await orgKeys(org, s));
   if (provider === "vapi") {
     // Spread this agent's calls over its numbers (its own list plus numbers added on the Numbers page).
     const numbers = [...new Set([...splitList(agent.vapiPhoneNumbers), ...(await activeNumberIds(org, agent.id))])];
     const callsSoFar = await org.db.call.count({ where: { direction: "OUTBOUND", provider: "vapi", agentId: agent.id } });
     return createVapiCall({
       apiKey: keys.vapiApiKey,
+      maxDurationSeconds: maxSeconds,
+      metadata: { orgId: org.id, agentId: agent.id, contactId },
       assistantId: agent.vapiAssistantId!,
       phoneNumberId: pickNumber(numbers, callsSoFar)!,
       customer: { number: phone, name: name ?? undefined },

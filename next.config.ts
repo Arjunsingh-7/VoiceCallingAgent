@@ -7,11 +7,11 @@ function csp(voice: boolean) {
   return [
     "default-src 'self'",
     // Next.js needs inline bootstrap scripts; dev mode also needs eval for hot reload.
-    `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}${voice ? " blob: https://c.daily.co https://*.daily.co" : ""}`,
+    `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}${voice ? " https://c.daily.co https://*.daily.co" : ""}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
-    "media-src 'self' https: blob:", // call recordings stored by Vapi
+    "media-src 'self' https: blob: data:", // call recordings and voice samples
     `connect-src 'self'${dev ? " ws:" : ""}${voice ? " https://api.vapi.ai wss://api.vapi.ai https://*.daily.co wss://*.daily.co" : ""}`,
     `worker-src 'self' blob:`,
     "frame-src 'none'",
@@ -27,7 +27,7 @@ function csp(voice: boolean) {
  * Everything else stays as strict as csp(false).
  */
 function cspBilling() {
-  return csp(true)
+  return csp(false)
     .replace("script-src 'self' 'unsafe-inline'", "script-src 'self' 'unsafe-inline' https://checkout.razorpay.com")
     .replace("img-src 'self' data: blob:", "img-src 'self' data: blob: https://cdn.razorpay.com")
     .replace("connect-src 'self'", "connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com")
@@ -62,19 +62,25 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       // Later entries override earlier ones for the same header.
-      { source: "/:path*", headers: [...common, { key: "Content-Security-Policy", value: csp(false) }, { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=()" }] },
-      // Portal pages allow Vapi + Daily + mic so client-side navigation to Test Call / Voice Studio keeps working.
-      { source: "/app/:path*", headers: [...noindex, ...noStore, { key: "Content-Security-Policy", value: csp(true) }, { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=(self)" }] },
-      { source: "/app", headers: [...noindex, ...noStore, { key: "Content-Security-Policy", value: csp(true) }, { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=(self)" }] },
+      // The microphone is allowed for this site's own pages on every route: the browser keeps the policy of the
+      // page that was loaded first, so a per-page rule broke the mic after an in-app link. The browser still asks
+      // the user, and third-party frames never get it.
+      { source: "/:path*", headers: [...common, { key: "Content-Security-Policy", value: csp(false) }, { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=(self)" }] },
+      // Voice pages open a Vapi web call (Daily). They reload themselves once after an in-app link (FreshDocument)
+      // so this wider policy applies.
+      { source: "/app/test-call", headers: [{ key: "Content-Security-Policy", value: csp(true) }] },
+      // Voice Studio plays real samples through a short Vapi web call (Daily + microphone permission).
+      { source: "/app/voice-studio", headers: [{ key: "Content-Security-Policy", value: csp(true) }] },
       // Billing: Razorpay Checkout opens payment pop-ups (netbanking / 3-D Secure), so allow pop-ups to talk back.
       { source: "/app/billing", headers: [{ key: "Content-Security-Policy", value: cspBilling() }, { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" }] },
-      // Landing page bot widget: browser speech recognition needs the microphone (no Vapi call here, so the CSP stays strict).
-      { source: "/", headers: [{ key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=(self)" }] },
       // The public "Talk to the bot" demo: microphone (browser speech + Vapi voice call) on this page only.
-      { source: "/demo", headers: [{ key: "Content-Security-Policy", value: csp(true) }, { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=(self)" }] },
+      { source: "/demo", headers: [{ key: "Content-Security-Policy", value: csp(true) }] },
       // The public landing page is indexed; the portal, sign-in and API never are.
+      { source: "/app/:path*", headers: [...noindex, ...noStore] },
+      { source: "/app", headers: [...noindex, ...noStore] },
       { source: "/login/:path*", headers: noindex },
       { source: "/login", headers: noindex },
+      { source: "/setup-mfa", headers: noindex },
       { source: "/api/:path*", headers: [...noindex, ...noStore] },
     ];
   },

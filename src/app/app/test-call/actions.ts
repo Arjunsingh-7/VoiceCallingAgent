@@ -14,15 +14,25 @@ import { questionnaireForAgent } from "@/lib/intel/questionnaire";
 import { knowledgeDigest } from "@/lib/knowledge/search";
 import { TEAM } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
+import { syncVapiCall, type SyncResult } from "@/lib/call-sync";
+import { ensureWebhookSecret, loadOrg, orgKeys, type Org } from "@/lib/org";
+import { ensureCall } from "@/lib/calls";
+import { siteUrl } from "@/lib/site";
+import { vapiApi } from "@/lib/vapi";
+import { callAllowance } from "@/lib/wallet";
+import { logOps } from "@/lib/ops";
 
 /**
- * Live browser tests WITHOUT saving anything: an inline (transient) Vapi assistant built on the server from
+ * Live browser tests with an inline (transient) Vapi assistant built on the server from
  * the agent's real configuration, or from a quick form. No server URL and no tools are attached, so these
- * calls never touch the CRM. Only the system prompt, voice and model settings go to the browser (no keys).
+ * calls never touch the CRM; afterwards the page saves the call as a browser test (saveBrowserTest). Only the
+ * system prompt, voice and model settings go to the browser (no keys).
  */
 
 export type InlineAssistant = Record<string, unknown>;
-export type BuildResult = { assistant?: InlineAssistant; variables?: Record<string, string>; error?: string };
+type BuildResult = { assistant?: InlineAssistant; variables?: Record<string, string>; error?: string };
+/** What the browser gets: only the address of the call room (no keys, no prompt, no provider settings). */
+export type StartResult = { id?: string; webCallUrl?: string; maxSeconds?: number; error?: string };
 
 const TEST_NOTE = `[Test mode]
 This is a live test in the browser. Tools are switched off: do not try to look anything up or book anything;
@@ -41,6 +51,8 @@ function inline(cfg: AgentSettings, industry: string, system: string, greeting: 
     ...buildTurnTaking(),
     backgroundSound: "off",
     maxDurationSeconds: 600,
+    // Kept so the saved browser test has its recording (saveBrowserTest reads it back from Vapi).
+    artifactPlan: { recordingEnabled: true },
     metadata: { test: true, industry },
   };
 }
@@ -48,17 +60,17 @@ function inline(cfg: AgentSettings, industry: string, system: string, greeting: 
 async function guard() {
   const user = await requireUser(TEAM);
   try {
-    await requireEntitlement(user.orgId);
+    await requireEntitlement(user.orgId, "calls");
   } catch (e) {
-    return { user, error: e instanceof PlanRequiredError ? e.message : "Choose a plan to run test calls." };
+    return { user, error: e instanceof PlanRequiredError ? e.message : "Recharge your wallet to run test calls." };
   }
   return { user, error: null as string | null };
 }
 
-/** "With an agent" for an agent that is not connected to Vapi yet: its real prompt, voice and knowledge. */
-export async function buildAgentDraftAssistant(agentId: number): Promise<BuildResult> {
-  const { user, error } = await guard();
-  if (error) return { error };
+type Guarded = Awaited<ReturnType<typeof guard>>["user"];
+
+/** "With an agent" for an agent that is not connected yet: its real prompt, voice and knowledge. */
+async function draftAssistant(user: Guarded, agentId: number): Promise<BuildResult> {
   if (!Number.isSafeInteger(agentId) || agentId <= 0) return { error: "Choose an agent." };
   const agent = await agentById({ db: user.db }, agentId);
   if (!agent) return { error: "Agent not found." };
@@ -89,10 +101,8 @@ const QuickInput = z.object({
 });
 export type QuickInputValue = z.input<typeof QuickInput>;
 
-/** "Without an agent": a quick, throw-away assistant from a form. Nothing is saved. */
-export async function buildQuickAssistant(input: QuickInputValue): Promise<BuildResult> {
-  const { user, error } = await guard();
-  if (error) return { error };
+/** "Without an agent": a quick, throw-away assistant from a form (the call itself is saved as a test). */
+async function quickAssistant(user: Guarded, input: QuickInputValue): Promise<BuildResult> {
   const parsed = QuickInput.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues.map((i) => i.message).join(" · ") };
   const d = parsed.data;
@@ -118,5 +128,94 @@ export async function buildQuickAssistant(input: QuickInputValue): Promise<Build
   return {
     assistant: inline(cfg, "general", system, d.greeting),
     variables: { businessName: s.businessName, agentName: d.agentName, customerName: user.name.split(" ")[0], company: "", city: "", notes: "Quick browser test by staff." },
+  };
+}
+
+/**
+ * Saves a finished browser test (transcript + recording) by reading the call back from Vapi, so it is kept
+ * even when Vapi's webhook cannot reach this app. Called a few times by the page right after the call ends.
+ */
+export async function saveBrowserTest(vapiCallId: string, agentId?: number | null): Promise<SyncResult> {
+  const user = await requireUser(TEAM);
+  const org = await loadOrg(user.orgId);
+  if (!org || typeof vapiCallId !== "string") return { status: "missing" };
+  const agent = typeof agentId === "number" && Number.isSafeInteger(agentId) && agentId > 0 ? agentId : null;
+  try {
+    return await syncVapiCall(org, vapiCallId, { agentId: agent, webOnly: true });
+  } catch (e) {
+    console.warn("[test call save]", user.orgId, e instanceof Error ? e.message : e);
+    await logOps("test_call", e, { orgId: user.orgId });
+    return { status: "missing", error: "The call could not be saved." };
+  }
+}
+
+/**
+ * Starts a browser test call ON THE SERVER with the platform's private key and returns only the room address
+ * the browser joins. Nothing secret reaches the browser, the call is stamped with this workspace (so its
+ * webhooks, recording and billing land here) and it is capped at the length the wallet pays for.
+ */
+export async function startTestCall(req: { agentId?: number; quick?: QuickInputValue }): Promise<StartResult> {
+  const { user, error } = await guard();
+  if (error) return { error };
+  const org = await loadOrg(user.orgId);
+  if (!org) return { error: "Workspace not found." };
+  const s = await getSettings(user.orgId);
+  const key = (await orgKeys(org, s)).vapiApiKey;
+  if (!key) return { error: org.usePlatformKeys ? "Save the Vapi private key on the Connections page first." : "The voice service is being set up for your workspace. Please contact support." };
+  const allowance = await callAllowance(user.orgId, 600, { test: true });
+  if (!allowance.ok) return { error: allowance.message };
+
+  const agentId = typeof req.agentId === "number" && Number.isSafeInteger(req.agentId) && req.agentId > 0 ? req.agentId : null;
+  const agent = agentId ? await agentById({ db: user.db }, agentId) : null;
+  if (agentId && !agent) return { error: "Agent not found." };
+
+  let target: { assistantId: string } | { assistant: InlineAssistant };
+  let variables: Record<string, string>;
+  if (req.quick) {
+    const built = await quickAssistant(user, req.quick);
+    if (!built.assistant) return { error: built.error ?? "Could not prepare the test agent." };
+    target = { assistant: await withServer(org, built.assistant) };
+    variables = built.variables ?? {};
+  } else if (agent?.vapiAssistantId) {
+    target = { assistantId: agent.vapiAssistantId };
+    variables = { businessName: s.businessName, agentName: agent.agentName, customerName: user.name.split(" ")[0], company: "", city: "", notes: "Browser test call by staff." };
+  } else if (agent) {
+    const built = await draftAssistant(user, agent.id);
+    if (!built.assistant) return { error: built.error ?? "Could not prepare the agent." };
+    target = { assistant: await withServer(org, built.assistant) };
+    variables = built.variables ?? {};
+  } else {
+    return { error: "Choose an agent." };
+  }
+
+  let call: { id?: string; webCallUrl?: string };
+  try {
+    call = await vapiApi<{ id?: string; webCallUrl?: string }>(key, "POST", "/call/web", {
+      ...target,
+      assistantOverrides: { variableValues: variables, maxDurationSeconds: allowance.maxSeconds, metadata: { orgId: org.id, agentId: agent?.id ?? null, test: true } },
+      // Leaving the page ends the call, so nothing keeps running (and billing) in the background.
+      roomDeleteOnUserLeaveEnabled: true,
+    });
+  } catch (e) {
+    console.warn("[test call start]", user.orgId, e instanceof Error ? e.message : e);
+    await logOps("test_call", e, { orgId: user.orgId });
+    return { error: "The test call could not be started. Please try again in a minute." };
+  }
+  if (!call.id || !call.webCallUrl) return { error: "The test call could not be started." };
+  const row = await ensureCall(org, { provider: "vapi", externalId: call.id, direction: "WEB", status: "queued", assistantId: "assistantId" in target ? target.assistantId : null });
+  if (row && agent && row.agentId !== agent.id) await user.db.call.update({ where: { id: row.id }, data: { agentId: agent.id } });
+  await audit(user.orgId, user.id, "test_call.start", "Agent", agent?.id ?? undefined);
+  return { id: call.id, webCallUrl: call.webCallUrl, maxSeconds: allowance.maxSeconds };
+}
+
+/** Inline test assistants report to this workspace's webhook (status, transcript, end of call → billing). */
+async function withServer(org: Org, assistant: InlineAssistant): Promise<InlineAssistant> {
+  const site = siteUrl();
+  if (!/^https:\/\//.test(site) || /localhost|127\.0\.0\.1/.test(site)) return assistant;
+  const secret = await ensureWebhookSecret(org.id);
+  return {
+    ...assistant,
+    server: { url: `${site}/api/hooks/${org.publicKey}/vapi`, timeoutSeconds: 20, headers: { Authorization: `Bearer ${secret}` } },
+    serverMessages: ["status-update", "end-of-call-report", "transcript"],
   };
 }

@@ -97,7 +97,7 @@ export const openapi = {
       CallResult: {
         type: "object",
         properties: {
-          status: { type: "string", enum: ["started", "queued"] }, contactId: { type: "integer" }, callId: { type: "integer" }, provider: { type: "string" },
+          status: { type: "string", enum: ["started", "queued"] }, contactId: { type: "integer" }, callId: { type: "integer" },
           nextCallAt: { type: "string", format: "date-time" }, warnings: { type: "array", items: { type: "string" } },
         },
       },

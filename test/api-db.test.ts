@@ -81,10 +81,9 @@ describe.skipIf(!run)("Conversation Intelligence admin on a real database", () =
     await expect(apiAuth(req("GET", "Bearer mv_abcdefgh_" + "x".repeat(43)))).rejects.toMatchObject({ status: 401 });
     await expect(apiAuth(req(), { roles: ["SUPER_ADMIN"] })).rejects.toMatchObject({ status: 403 });
 
-    // The plan gate: an expired trial gets 402.
-    await prisma.organization.update({ where: { id: A.id }, data: { trialEndsAt: new Date(Date.now() - 1000) } });
-    await expect(apiAuth(req())).rejects.toMatchObject({ message: expect.stringMatching(/trial has ended/) });
-    await prisma.organization.update({ where: { id: A.id }, data: { trialEndsAt: new Date(Date.now() + 86_400_000) } });
+    // Wallet model: an empty wallet stops calls only; the API (the workspace's own data) keeps working.
+    await prisma.organization.update({ where: { id: A.id }, data: { walletPaise: 0, trialEndsAt: new Date(Date.now() - 1000) } });
+    await expect(apiAuth(req())).resolves.toMatchObject({ orgId: A.id });
 
     expect(await revokeApiToken(A, user.id, id)).toBe(true);
     await expect(apiAuth(req())).rejects.toMatchObject({ status: 401 });

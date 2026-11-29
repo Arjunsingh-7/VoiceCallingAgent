@@ -14,6 +14,7 @@ import { loadQuestionnaire } from "./questionnaire";
 import { scoreLead } from "./scoring";
 import type { LeadStatus, QuestionnaireDef } from "./types";
 import { validateAnswer } from "./validate";
+import { logOps } from "../ops";
 
 /**
  * Post-call intelligence. Runs once the provider's end-of-call report is saved (never before), and is safe
@@ -225,6 +226,7 @@ export async function analyzeCall(org: Org, callId: number): Promise<void> {
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     console.error("[intel analyze]", org.id, callId, message);
+    await logOps("analysis", message, { orgId: org.id, callId });
     await org.db.callAnalysis
       .upsert({ where: { callId }, update: { status: "failed", error: message.slice(0, 1000) }, create: { callId, status: "failed", error: message.slice(0, 1000) } as never })
       .catch(() => undefined);
@@ -258,7 +260,7 @@ export async function analysisLlm(org: Org): Promise<AnalysisLlm | null> {
   const s = await getSettings(org.id);
   const chosen = s.analysisProvider;
   if (chosen && isLlmProvider(chosen)) {
-    const key = llmKey(orgKeys(org, s), chosen);
+    const key = llmKey((await orgKeys(org, s)), chosen);
     if (key) return { provider: chosen, apiKey: key, model: LLM_PROVIDERS[chosen].analysisModel };
   }
   const env = process.env.OPENAI_API_KEY?.trim();

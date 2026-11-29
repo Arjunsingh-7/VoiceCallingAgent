@@ -1,12 +1,14 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { processAutomationQueue } from "@/lib/automation/deliver";
+import { chargeUnbilledCalls } from "@/lib/wallet";
 import { applyRetention } from "@/lib/automation/retention";
 import { expireExports, runPendingExports } from "@/lib/exports/jobs";
 import { badSecret, blocked, requestIp } from "@/lib/rate-limit";
 import { prisma } from "@/lib/db";
 import { analyzeCall } from "@/lib/intel/analyze";
 import { loadOrg } from "@/lib/org";
+import { logOps, pruneOps } from "@/lib/ops";
 
 /** Post-call analysis normally runs right after the end-of-call webhook; this catches any that did not finish. */
 async function analyzeLeftovers(limit = 10) {
@@ -25,6 +27,7 @@ async function analyzeLeftovers(limit = 10) {
       done++;
     } catch (e) {
       console.error("[jobs] analysis", r.callId, e instanceof Error ? e.message : e);
+      await logOps("analysis", e, { orgId: r.organizationId, callId: r.callId });
     }
   }
   return done;
@@ -58,7 +61,10 @@ async function tick(req: NextRequest) {
   const exportsBuilt = await runPendingExports(5);
   const exportsExpired = await expireExports();
   const retention = await applyRetention();
-  return NextResponse.json({ analyzed, deliveries: automation.processed, exportsBuilt, exportsExpired, retentionCalls: retention.calls });
+  // Calls that ended but were never charged (lost webhook): charge them from the provider's record.
+  const charged = await chargeUnbilledCalls(50).catch(() => 0);
+  await pruneOps(30);
+  return NextResponse.json({ analyzed, deliveries: automation.processed, exportsBuilt, exportsExpired, retentionCalls: retention.calls, charged });
 }
 
 export const GET = tick;

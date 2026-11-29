@@ -4,11 +4,10 @@ import { revalidatePath } from "next/cache";
 import { LLM_PROVIDERS, connectionById, isLlmProvider, type PlainColumn, type SecretColumn } from "@/lib/ai/providers";
 import { testConnection, type TestResult } from "@/lib/ai/test-keys";
 import { audit } from "@/lib/audit";
-import { requireUser } from "@/lib/auth/guard";
+import { requirePlatformAdmin } from "@/lib/auth/platform";
 import { encrypt } from "@/lib/crypto";
 import { connectionValues } from "@/lib/ai/connection-values";
 import { llmKey, loadOrg, orgKeys } from "@/lib/org";
-import { ADMINS } from "@/lib/roles";
 import { getSettings } from "@/lib/settings";
 import type { ActionState } from "../actions";
 
@@ -28,7 +27,7 @@ const PLAIN_FORMAT: Record<PlainColumn, { re: RegExp; msg: string }> = {
  * value is stored AES-256-GCM encrypted. Admins only; the audit log records which fields changed, never values.
  */
 export async function saveConnection(_p: ActionState, fd: FormData): Promise<ActionState> {
-  const user = await requireUser(ADMINS);
+  const user = await requirePlatformAdmin();
   const conn = connectionById(str(fd, "connection", 40));
   if (!conn) return fail("Unknown provider.");
   const remove = str(fd, "intent", 10) === "remove";
@@ -69,7 +68,7 @@ const lastTest = new Map<string, number>();
 
 /** "Test": one cheap read-only request to the provider with the saved key. */
 export async function runConnectionTest(id: string): Promise<TestResult> {
-  const user = await requireUser(ADMINS);
+  const user = await requirePlatformAdmin();
   const conn = connectionById(String(id).slice(0, 40));
   if (!conn?.testable) return { ok: false, message: "No test is available for this provider." };
   // At most one test per provider every 3 seconds per workspace (double clicks, scripted abuse).
@@ -79,19 +78,19 @@ export async function runConnectionTest(id: string): Promise<TestResult> {
   lastTest.set(k, now);
   const org = await loadOrg(user.orgId);
   if (!org) return { ok: false, message: "Workspace not found." };
-  const result = await testConnection(conn.id, connectionValues(orgKeys(org, await getSettings(user.orgId))));
+  const result = await testConnection(conn.id, connectionValues((await orgKeys(org, await getSettings(user.orgId)))));
   await audit(user.orgId, user.id, "connections.test", "Settings", user.orgId, { provider: conn.id, ok: result.ok });
   return result;
 }
 
 /** Which AI provider (with the workspace's own key) reads transcripts after calls. "" = automatic. */
 export async function saveAnalysisProvider(_p: ActionState, fd: FormData): Promise<ActionState> {
-  const user = await requireUser(ADMINS);
+  const user = await requirePlatformAdmin();
   const v = str(fd, "analysisProvider", 20);
   if (v && !isLlmProvider(v)) return fail("Choose a provider from the list.");
   if (v) {
     const org = await loadOrg(user.orgId);
-    if (!org || !llmKey(orgKeys(org, await getSettings(user.orgId)), v)) return fail(`Save a ${LLM_PROVIDERS[v as keyof typeof LLM_PROVIDERS].label} key first.`);
+    if (!org || !llmKey((await orgKeys(org, await getSettings(user.orgId))), v)) return fail(`Save a ${LLM_PROVIDERS[v as keyof typeof LLM_PROVIDERS].label} key first.`);
   }
   await user.db.settings.update({ where: { organizationId: user.orgId }, data: { analysisProvider: v || null } });
   await audit(user.orgId, user.id, "connections.analysis_provider", "Settings", user.orgId, { provider: v || "auto" });

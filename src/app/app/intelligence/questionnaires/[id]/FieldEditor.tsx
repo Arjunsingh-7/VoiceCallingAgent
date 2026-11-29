@@ -1,6 +1,8 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useFormAction as useActionState } from "@/lib/use-form-action";
+
+import { useMemo, useState } from "react";
 import { CircleCheck, Plus, Trash2 } from "lucide-react";
 import { CONDITION_OPERATORS, FIELD_TYPES, FIELD_TYPE_LABEL, type ConditionOperator, type FieldType, type FieldValidation } from "@/lib/intel/types";
 import { saveFieldAction } from "../actions";

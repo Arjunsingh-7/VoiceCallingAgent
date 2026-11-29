@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/PortalLink";
 import { CheckCircle2, CircleAlert, Clock, Gauge, Megaphone, Users } from "lucide-react";
 import { requireUser } from "@/lib/auth/guard";
+import { isPlatformAdmin } from "@/lib/auth/platform";
+import { walletSummary } from "@/lib/wallet";
+import { formatPaise } from "@/lib/wallet-math";
+import { customerMessage } from "@/lib/white-label";
 import { dialerStatus, dueContacts } from "@/lib/dialer";
 import { loadOrg } from "@/lib/org";
 import { formatPhone } from "@/lib/phone";
@@ -22,16 +26,20 @@ export default async function CampaignsPage() {
   const org = (await loadOrg(user.orgId))!;
   const db = user.db;
   const s = await getSettings(user.orgId);
-  const [st, due, withConsent, live] = await Promise.all([
+  const platform = await isPlatformAdmin(user);
+  const [st, due, withConsent, live, wallet] = await Promise.all([
     dialerStatus(org),
     dueContacts(org, 15),
     db.contact.count({ where: { consentAt: { not: null }, status: { notIn: ["DNC", "LOST", "WON"] } } }),
     db.call.findMany({ where: { endedAt: null, isTest: false }, orderBy: { startedAt: "desc" }, take: 10, include: { contact: { select: { name: true, phone: true } } } }),
+    walletSummary(user.orgId),
   ]);
+  // Customers never see provider names in the dialer's reasons.
+  const reasons = platform ? st.reasons : [...new Set(st.reasons.map((r) => customerMessage(r, "The calling line is not ready yet. Our team has been notified; please contact support if this continues.")))];
   return (
     <>
       <AutoRefresh seconds={15} />
-      <PageTitle eyebrow="Agent" title="Outbound campaign" sub="The dialer calls contacts with consent, inside calling hours, skipping Do-Not-Call, up to your line limit and monthly budget.">
+      <PageTitle eyebrow="Agent" title="Outbound campaign" sub={platform ? "The dialer calls contacts with consent, inside calling hours, skipping Do-Not-Call, up to your line limit and monthly budget." : "The dialer calls contacts with consent, inside calling hours, skipping Do-Not-Call, up to your line limit — paid per minute from your wallet."}>
         <form action={setOutbound}>
           <input type="hidden" name="on" value={s.outboundEnabled ? "0" : "1"} />
           <button className={s.outboundEnabled ? "btn btn-ghost" : "btn"}>{s.outboundEnabled ? "Switch automatic calling off" : "Switch automatic calling on"}</button>
@@ -42,7 +50,11 @@ export default async function CampaignsPage() {
         <Stat label="Live calls" value={`${st.live}/${s.maxConcurrent}`} hint="Lines in use" icon={Gauge} />
         <Stat label="Due now" value={due.length >= 15 ? "15+" : due.length} hint="Ready to call" icon={Clock} />
         <Stat label="With consent" value={withConsent} hint="Open contacts" icon={Users} />
-        <Stat label="Spent this month" value={usd(st.spentCents)} hint={`Budget ${usd(st.budgetCents)}`} icon={Megaphone} />
+        {platform || !wallet ? (
+          <Stat label="Spent this month" value={usd(st.spentCents)} hint={`Budget ${usd(st.budgetCents)}`} icon={Megaphone} />
+        ) : (
+          <Stat label="Wallet balance" value={formatPaise(wallet.balancePaise)} hint={wallet.minutesLeft !== null ? `About ${wallet.minutesLeft} min of calls` : "Prepaid minutes"} icon={Megaphone} />
+        )}
       </div>
 
       <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
@@ -50,19 +62,19 @@ export default async function CampaignsPage() {
           <CardHeader title={st.ready ? "Ready to dial" : "Not dialing"} sub={`Calling hours ${s.callingStart}–${s.callingEnd} (${s.timezone}) · ${s.maxAttempts} attempts · retry after ${s.retryGapMinutes} min`} icon={st.ready ? CheckCircle2 : CircleAlert}>
             {st.ready ? <Badge tone="green" dot>ready</Badge> : <Badge tone="amber" dot>paused</Badge>}
           </CardHeader>
-          <p className="mb-3 text-sm text-ink-2">Voice providers in use now: <b>{st.providers.length ? st.providers.map((p) => PROVIDER_LABEL[p]).join(" → ") : "none"}</b> <span className="text-muted">(first one takes the call, the next one is the backup)</span></p>
+          {platform && <p className="mb-3 text-sm text-ink-2">Voice providers in use now: <b>{st.providers.length ? st.providers.map((p) => PROVIDER_LABEL[p]).join(" → ") : "none"}</b> <span className="text-muted">(first one takes the call, the next one is the backup)</span></p>}
           {!st.ready && (
             <ul className="mb-4 space-y-1.5 text-sm">
-              {st.reasons.map((r) => <li key={r} className="rounded-xl bg-amber-50/90 px-3 py-2 text-amber-800 ring-1 ring-amber-600/15">{r}</li>)}
+              {reasons.map((r) => <li key={r} className="rounded-xl bg-amber-50/90 px-3 py-2 text-amber-800 ring-1 ring-amber-600/15">{r}</li>)}
             </ul>
           )}
           <div className="flex flex-col gap-4">
             <ActionForm action={runDialerNow} submit="Run one round now" pendingText="Dialing…" variant="btn-ghost" />
             <LiveDialer />
           </div>
-          <p className="mt-5 text-xs leading-relaxed text-muted">
+          {platform && <p className="mt-5 text-xs leading-relaxed text-muted">
             In the background, Vercel Cron calls <code>/api/dialer/tick</code> (once a day on the Hobby plan, every minute on Pro). For non-stop calling on Hobby, point a free scheduler such as cron-job.org at that URL with your <code>CRON_SECRET</code> (see docs/DEPLOY.md), or keep live dialing on here.
-          </p>
+          </p>}
         </Card>
         <Card flush>
           <div className="p-5 pb-0 sm:p-6 sm:pb-0"><CardHeader title="Next in line" sub="Callbacks first, then oldest" icon={Users} /></div>

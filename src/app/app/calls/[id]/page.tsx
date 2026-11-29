@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/PortalLink";
 import { notFound } from "next/navigation";
 import { ArrowLeft, AudioLines, MessageSquareText, Sparkles } from "lucide-react";
 import { requireUser } from "@/lib/auth/guard";
+import { isPlatformAdmin } from "@/lib/auth/platform";
+import { friendlyEndedReason } from "@/lib/white-label";
+import { formatPaise } from "@/lib/wallet-math";
 import { formatPhone } from "@/lib/phone";
 import { getSettings } from "@/lib/settings";
 import { cn, duration, formatDateTime, usd } from "@/lib/util";
@@ -30,16 +33,21 @@ export default async function CallPage({ params }: { params: Promise<{ id: strin
   });
   if (!call) notFound();
   const live = !call.endedAt;
+  const platform = await isPlatformAdmin(user);
+  const billed = call.billedPaise != null
+    ? `${formatPaise(call.billedPaise)}${call.billedSeconds ? ` · ${Math.round(call.billedSeconds / 60)} min billed` : ""}`
+    : live ? "after the call" : "—";
   const facts: [string, React.ReactNode][] = [
     ["Type", DIRECTION[call.direction]],
     ["Agent", call.agent ? <Link key="a" href={`/app/agents/${call.agent.id}`} className="text-primary hover:underline">{call.agent.name}</Link> : "—"],
-    ["Voice provider", call.provider === "dograh" ? "Dograh" : "Vapi"],
+    ...(platform ? [["Voice provider", call.provider === "dograh" ? "Dograh" : "Vapi"] as [string, React.ReactNode]] : []),
     ["Started", formatDateTime(call.startedAt, s.timezone)],
     ["Length", duration(call.durationSec)],
     ["From", call.fromNumber ? formatPhone(call.fromNumber) : "—"],
     ["To", call.toNumber ? formatPhone(call.toNumber) : "—"],
-    ["Ended because", call.endedReason ?? (live ? "still live" : "—")],
-    ["Cost", call.costCents != null ? usd(call.costCents) : "—"],
+    ["Ended because", (platform ? call.endedReason : friendlyEndedReason(call.endedReason)) ?? (live ? "still live" : "—")],
+    ...(platform ? [["Provider cost", call.costCents != null ? usd(call.costCents) : "—"] as [string, React.ReactNode]] : []),
+    ["Charged", billed],
   ];
   return (
     <>

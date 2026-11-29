@@ -1,6 +1,8 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useFormAction as useActionState } from "@/lib/use-form-action";
+
+import { useState } from "react";
 import { Copy, KeyRound } from "lucide-react";
 import { createTokenAction } from "./actions";
 

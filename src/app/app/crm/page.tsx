@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/PortalLink";
 import { AlarmClock, CalendarCheck, Copy, Gauge, History, ShieldCheck, Sparkles, Tags, UserPlus, Users } from "lucide-react";
 import { requireUser } from "@/lib/auth/guard";
 import { LEAD_STATUSES, LEAD_STATUS_LABEL, type LeadStatus } from "@/lib/intel/types";

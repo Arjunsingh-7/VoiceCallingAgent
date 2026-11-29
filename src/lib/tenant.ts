@@ -15,6 +15,8 @@ export const TENANT_MODELS = new Set([
   // Conversation Intelligence & Data Automation
   "Questionnaire", "QuestionnaireField", "QuestionCondition", "CallEvent", "CallAnalysis", "ExtractedAnswer", "ExportJob", "Integration",
   "AutomationLog", "ApiToken", "PhoneNumber",
+  // Prepaid wallet ledger
+  "WalletTransaction",
 ]);
 
 const FILTERED = new Set([

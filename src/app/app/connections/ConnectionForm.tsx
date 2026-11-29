@@ -1,6 +1,8 @@
 "use client";
 
-import { useActionState, useState, useTransition } from "react";
+import { useFormAction as useActionState } from "@/lib/use-form-action";
+
+import { useState, useTransition } from "react";
 import { CircleCheck, CircleX, FlaskConical, Trash2 } from "lucide-react";
 import { runConnectionTest, saveConnection } from "./actions";
 

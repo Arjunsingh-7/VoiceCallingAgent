@@ -15,7 +15,10 @@ import { ingestText } from "@/lib/knowledge/search";
 import { loadOrg } from "@/lib/org";
 import { ADMINS, MANAGERS } from "@/lib/roles";
 import { syncVapi } from "@/lib/vapi-sync";
+import { isPlatformAdmin } from "@/lib/auth/platform";
+import { curatedVoice, customerMessage, customerSyncLog } from "@/lib/white-label";
 import type { ActionState, SyncState } from "../actions";
+import { logOps } from "@/lib/ops";
 
 const ok = (msg: string): ActionState => ({ ok: msg, at: Date.now() });
 const fail = (msg: string): ActionState => ({ error: msg, at: Date.now() });
@@ -87,11 +90,36 @@ export async function saveAgentConfig(_p: ActionState, fd: FormData): Promise<Ac
   const id = idOf(fd);
   const agent = await user.db.agent.findUnique({ where: { id } });
   if (!agent) return fail("Agent not found.");
-  const parsed = AgentInput.safeParse(Object.fromEntries(Object.keys(AgentInput.shape).map((k) => [k, str(fd, k, 4000)])));
+  const raw: Record<string, string> = Object.fromEntries(Object.keys(AgentInput.shape).map((k) => [k, str(fd, k, 4000)]));
+  const platform = await isPlatformAdmin(user);
+  if (!platform) {
+    // White-label: the AI model, voice engine, numbers and provider ids are assigned by the platform team.
+    // A customer picks a voice from the curated list only; everything else keeps what is saved.
+    Object.assign(raw, {
+      llmProvider: agent.llmProvider, llmModel: agent.llmModel, voiceModel: agent.voiceModel ?? "",
+      twilioPhoneNumbers: agent.twilioPhoneNumbers ?? "", vapiPhoneNumbers: agent.vapiPhoneNumbers ?? "",
+      vapiAssistantId: agent.vapiAssistantId ?? "", dograhAgentUuid: agent.dograhAgentUuid ?? "",
+    });
+    const chosen = str(fd, "voice", 120);
+    const curated = curatedVoice(chosen);
+    if (curated) {
+      raw.voiceProvider = curated.provider;
+      raw.voiceId = curated.voiceId;
+      raw.voiceModel = "";
+    } else if (!chosen) {
+      // "Keep the custom voice our team set up".
+      raw.voiceProvider = agent.voiceProvider;
+      raw.voiceId = agent.voiceId;
+      raw.voiceSpeed = String(agent.voiceSpeed);
+    } else {
+      return fail("Choose a voice from the list.");
+    }
+  }
+  const parsed = AgentInput.safeParse(raw);
   if (!parsed.success) return fail(issues(parsed.error));
   const d = parsed.data;
-  if (!isLlmProvider(d.llmProvider) || !validLlmModel(d.llmProvider, d.llmModel)) return fail("Choose an AI model from the list for that provider.");
-  if (d.voiceProvider === "sarvam") {
+  if (platform && (!isLlmProvider(d.llmProvider) || !validLlmModel(d.llmProvider, d.llmModel))) return fail("Choose an AI model from the list for that provider.");
+  if (platform && d.voiceProvider === "sarvam") {
     if (!SARVAM_SPEAKERS.some((v) => v.id === d.voiceId)) return fail("Choose a Sarvam voice from the list.");
     if (!SARVAM_MODELS.some((m) => m.id === d.voiceModel)) d.voiceModel = SARVAM_MODELS[0].id;
   }
@@ -104,7 +132,7 @@ export async function saveAgentConfig(_p: ActionState, fd: FormData): Promise<Ac
   for (const o of others) {
     const clash = twilio.find((n) => splitList(o.twilioPhoneNumbers).includes(n)) ?? vapiNums.find((n) => splitList(o.vapiPhoneNumbers).includes(n));
     if (clash) return fail(`${clash} already belongs to the agent "${o.name}". One number answers for one agent.`);
-    if (d.vapiAssistantId && o.vapiAssistantId === d.vapiAssistantId) return fail(`That assistant id already belongs to "${o.name}".`);
+    if (d.vapiAssistantId && o.vapiAssistantId === d.vapiAssistantId) return fail(platform ? `That assistant id already belongs to "${o.name}".` : "This agent's settings clash with another agent. Please contact support.");
   }
   await user.db.agent.update({
     where: { id },
@@ -126,6 +154,7 @@ export async function saveAgentConfig(_p: ActionState, fd: FormData): Promise<Ac
   if (agent.isDefault && agent.industry !== d.industry) await prisma.organization.update({ where: { id: user.orgId }, data: { industry: d.industry } });
   await audit(user.orgId, user.id, "agent.update", "Agent", id, { industry: d.industry, language: d.language, voice: `${d.voiceProvider}:${d.voiceId}`, model: `${d.llmProvider}:${d.llmModel}` });
   revalidateAgents(id);
+  if (!platform) return ok(agent.vapiAssistantId ? "Saved. Press “Activate / update agent” to send the changes to the live agent." : "Saved. Press “Activate agent” to put this agent live.");
   return ok(agent.vapiAssistantId ? "Saved. Press “Connect / update Vapi” to send the changes to the live assistant." : "Saved. Press “Connect / update Vapi” to create this agent's assistant.");
 }
 
@@ -198,8 +227,15 @@ export async function connectAgent(_p: SyncState, fd: FormData): Promise<SyncSta
     const log = await syncVapi((await loadOrg(user.orgId))!, id);
     await audit(user.orgId, user.id, "vapi.sync", "Agent", id);
     revalidateAgents(id);
+    if (!(await isPlatformAdmin(user))) return { ok: "Activated.", log: customerSyncLog(log), at: Date.now() };
     return { ok: "Connected.", log, at: Date.now() };
   } catch (e) {
-    return { error: e instanceof Error ? e.message : "Could not connect Vapi.", at: Date.now() };
+    const msg = e instanceof Error ? e.message : "Could not connect Vapi.";
+    if (!(await isPlatformAdmin(user))) {
+      console.warn("[agent activate]", user.orgId, id, msg);
+      await logOps("sync", msg, { orgId: user.orgId });
+      return { error: customerMessage(msg, "The agent could not be activated right now. Please try again in a minute or contact support."), at: Date.now() };
+    }
+    return { error: msg, at: Date.now() };
   }
 }

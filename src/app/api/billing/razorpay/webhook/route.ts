@@ -5,10 +5,13 @@ import { razorpayKeys } from "@/lib/billing/provider-config";
 import { verifyRazorpayWebhook } from "@/lib/billing/signatures";
 import { handleRazorpayEvent } from "@/lib/billing/webhooks";
 import { badSecret, blocked, requestIp } from "@/lib/rate-limit";
+import { logOps } from "@/lib/ops";
 
 /**
  * Razorpay webhook (Dashboard → Settings → Webhooks). Signed with RAZORPAY_WEBHOOK_SECRET
  * (X-Razorpay-Signature = HMAC-SHA256 of the raw body). Each event is applied once (X-Razorpay-Event-Id).
+ * Wallet recharges: order.paid / payment.captured credit the wallet (once per payment, however many events
+ * arrive). Legacy subscription events are still handled.
  */
 export async function POST(req: NextRequest) {
   const ip = requestIp(req.headers);
@@ -33,6 +36,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, result: out.result });
   } catch (e) {
     console.error("[billing razorpay]", e instanceof Error ? e.message : e);
+    await logOps("payment", e);
     // Not recorded as processed: Razorpay retries the delivery.
     return NextResponse.json({ error: "Processing failed" }, { status: 500 });
   }

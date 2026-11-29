@@ -1,8 +1,10 @@
-import Link from "next/link";
+import Link from "@/components/PortalLink";
 import { Activity, ArrowRight, ArrowUpRight, Bot, Clock, Megaphone, PhoneCall, Rocket, Target, TrendingDown, TrendingUp } from "lucide-react";
 import { redirect } from "next/navigation";
 import { listAgents } from "@/lib/agents";
 import { requireUser } from "@/lib/auth/guard";
+import { isPlatformAdmin } from "@/lib/auth/platform";
+import { formatPaise } from "@/lib/wallet-math";
 import { orgEntitlement } from "@/lib/billing/entitlement";
 import { prisma } from "@/lib/db";
 import { dialerStatus } from "@/lib/dialer";
@@ -60,10 +62,14 @@ export default async function Overview({ searchParams }: { searchParams: Promise
   const user = await requireUser();
   const db = user.db;
   const sp = await searchParams;
-  const s = await getSettings(user.orgId);
-  const org = (await loadOrg(user.orgId))!;
+  const [s, maybeOrg, setupRow] = await Promise.all([
+    getSettings(user.orgId),
+    loadOrg(user.orgId),
+    ADMINS.includes(user.role) ? prisma.organization.findUnique({ where: { id: user.orgId }, select: { setupDone: true } }) : Promise.resolve({ setupDone: true }),
+  ]);
+  const org = maybeOrg!;
   // A new workspace first chooses what its first agent does.
-  if (ADMINS.includes(user.role) && !(await prisma.organization.findUnique({ where: { id: user.orgId }, select: { setupDone: true } }))?.setupDone) redirect("/app/welcome");
+  if (!setupRow?.setupDone) redirect("/app/welcome");
 
   const range = RANGES.find((r) => r.id === sp.range) ?? RANGES[1];
   const now = new Date();
@@ -71,10 +77,10 @@ export default async function Overview({ searchParams }: { searchParams: Promise
   const from = new Date(today.getTime() - (range.days - 1) * 86_400_000);
   const prevFrom = new Date(from.getTime() - range.days * 86_400_000);
   const real = { isTest: false };
-  const keys = orgKeys(org, s);
+  const keys = (await orgKeys(org, s));
 
-  const [calls, prevCalls, live, recent, agents, ent, setup, analyses, prevAnalyses] = await Promise.all([
-    db.call.findMany({ where: { ...real, startedAt: { gte: from } }, select: { startedAt: true, answeredAt: true, direction: true, durationSec: true, outcome: true, agentId: true, endedReason: true, costCents: true } }),
+  const [calls, prevCalls, live, recent, agents, ent, setup, analyses, prevAnalyses, dialer] = await Promise.all([
+    db.call.findMany({ where: { ...real, startedAt: { gte: from } }, select: { startedAt: true, answeredAt: true, direction: true, durationSec: true, outcome: true, agentId: true, endedReason: true, costCents: true, billedPaise: true } }),
     db.call.findMany({ where: { ...real, startedAt: { gte: prevFrom, lt: from } }, select: { answeredAt: true, durationSec: true, outcome: true } }),
     db.call.findMany({ where: { endedAt: null, status: { in: LIVE } }, orderBy: { startedAt: "desc" }, take: 6, include: { contact: { select: { name: true, phone: true } }, agent: { select: { name: true } } } }),
     db.call.findMany({ where: real, orderBy: { startedAt: "desc" }, take: 8, include: { contact: { select: { name: true, phone: true } }, agent: { select: { name: true } } } }),
@@ -83,8 +89,8 @@ export default async function Overview({ searchParams }: { searchParams: Promise
     Promise.all([db.knowledgeDocument.count(), db.contact.count(), db.call.findFirst({ select: { id: true } }), db.agent.count({ where: { active: true, vapiAssistantId: { not: null } } })]),
     db.callAnalysis.count({ where: { createdAt: { gte: from }, leadStatus: { in: ["hot", "qualified"] }, call: { isTest: false } } }),
     db.callAnalysis.count({ where: { createdAt: { gte: prevFrom, lt: from }, leadStatus: { in: ["hot", "qualified"] }, call: { isTest: false } } }),
+    MANAGERS.includes(user.role) ? dialerStatus(org, now).catch(() => null) : Promise.resolve(null),
   ]);
-  const dialer = MANAGERS.includes(user.role) ? await dialerStatus(org, now).catch(() => null) : null;
 
   // KPIs (with change vs the previous period of the same length)
   const total = calls.length;
@@ -100,7 +106,9 @@ export default async function Overview({ searchParams }: { searchParams: Promise
   const conversion = pct(converted, answered);
   const prevConversion = pct(prevConverted, prevAnswered);
   const inbound = calls.filter((c) => c.direction === "INBOUND").length;
-  const spent = calls.reduce((a, c) => a + (c.costCents ?? 0), 0);
+  // The platform owner sees the provider's cost; a customer sees what its wallet was charged.
+  const platform = await isPlatformAdmin(user);
+  const spent = platform ? calls.reduce((a, c) => a + (c.costCents ?? 0), 0) : calls.reduce((a, c) => a + (c.billedPaise ?? 0), 0);
 
   // Activity series: per hour for "Today", per day otherwise (business time zone)
   let activity: ActivityPoint[];
@@ -139,8 +147,10 @@ export default async function Overview({ searchParams }: { searchParams: Promise
 
   const [docCount, contactCount, anyCall, connected] = setup;
   const steps = [
-    { done: Boolean(keys.vapiApiKey), label: "Save your Vapi key", href: "/app/settings" },
-    { done: connected > 0, label: "Connect your agents", href: "/app/agents" },
+    platform
+      ? { done: Boolean(keys.vapiApiKey), label: "Save your Vapi key", href: "/app/connections" }
+      : { done: ent.state !== "empty", label: "Recharge your wallet", href: "/app/billing" },
+    { done: connected > 0, label: platform ? "Connect your agents" : "Activate your agents", href: "/app/agents" },
     { done: docCount > 1, label: "Upload your knowledge", href: "/app/knowledge" },
     { done: Boolean(anyCall), label: "Make a test call", href: "/app/test-call" },
     { done: contactCount > 0, label: "Add contacts", href: "/app/contacts" },
@@ -199,7 +209,7 @@ export default async function Overview({ searchParams }: { searchParams: Promise
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi accent label="Total calls" value={String(total)} hint={`${inbound} in · ${total - inbound} out`} change={change(total, prevCalls.length)} icon={PhoneCall} />
         <Kpi label="Answer rate" value={answerRate === null ? "—" : String(answerRate)} unit={answerRate === null ? undefined : "%"} hint={`${answered} answered`} change={answerRate !== null && prevAnswerRate !== null ? answerRate - prevAnswerRate : null} icon={Activity} />
-        <Kpi label="AI minutes" value={minutes.toLocaleString("en-IN")} unit="min" hint={spent ? `${usd(spent)} provider cost` : "Talk time handled by AI"} change={change(minutes, prevMinutes)} icon={Clock} />
+        <Kpi label="AI minutes" value={minutes.toLocaleString("en-IN")} unit="min" hint={spent ? (platform ? `${usd(spent)} provider cost` : `${formatPaise(spent)} billed`) : "Talk time handled by AI"} change={change(minutes, prevMinutes)} icon={Clock} />
         <Kpi label="Conversion rate" value={conversion === null ? "—" : String(conversion)} unit={conversion === null ? undefined : "%"} hint={`${converted} booked or qualified`} change={conversion !== null && prevConversion !== null ? conversion - prevConversion : null} icon={Target} />
       </div>
 
@@ -263,7 +273,7 @@ export default async function Overview({ searchParams }: { searchParams: Promise
                     <tr key={a.id}>
                       <td>
                         <Link href={`/app/agents/${a.id}`} className="flex items-center gap-2">
-                          <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", a.connected ? "bg-connected" : "bg-muted")} title={a.connected ? "Connected" : "Not connected"} />
+                          <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", a.connected ? "bg-connected" : "bg-muted")} title={a.connected ? "Live" : "Not activated"} />
                           <span className="min-w-0"><span className="block truncate font-semibold">{a.name}</span><span className="block text-xs text-muted">{a.agentName}</span></span>
                         </Link>
                       </td>

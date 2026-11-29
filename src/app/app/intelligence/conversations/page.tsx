@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/components/PortalLink";
 import { Database, Filter } from "lucide-react";
 import { requireUser } from "@/lib/auth/guard";
 import { orgEntitlement } from "@/lib/billing/entitlement";

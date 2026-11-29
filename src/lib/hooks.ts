@@ -1,4 +1,5 @@
 import "server-only";
+import { callAllowance } from "./wallet";
 import { NextResponse, type NextRequest } from "next/server";
 import { ensureCall, fromVapi, onEndOfCall, onLiveTranscript, onStatusUpdate, runTool, type CallRef } from "./calls";
 import { clean, parseTranscript, readDograhPayload, readReport } from "./call-logic";
@@ -11,6 +12,7 @@ import { badSecret, blocked, requestIp } from "./rate-limit";
 import { getSettings } from "./settings";
 import { redirectTo, sayAndHangUp, twilioValid } from "./twilio";
 import { webhookAuthorized, type VapiCall } from "./vapi";
+import { logOps } from "./ops";
 
 /**
  * Provider webhooks for one organization. URLs: /api/hooks/<org public key>/{vapi,dograh,dograh/tools/<name>,twilio}.
@@ -24,7 +26,7 @@ const xml = (body: string) => new NextResponse(body, { headers: { "Content-Type"
 /** The organization's webhook secret, plus the platform secret for the owner's organization (old URLs). */
 async function secretsFor(org: Org, platformEnv?: string) {
   const s = await getSettings(org.id);
-  const own = orgKeys(org, s).webhookSecret;
+  const own = (await orgKeys(org, s)).webhookSecret;
   const platform = org.usePlatformKeys && platformEnv ? process.env[platformEnv]?.trim() : null;
   return [own, platform].filter((x): x is string => Boolean(x));
 }
@@ -76,7 +78,11 @@ export async function vapiHook(req: NextRequest, org: Org | null) {
         const row = await ensureCall(org, call);
         const agent = row?.agentId ? await resolveAgent(org, { agentId: row.agentId }) : await resolveAgent(org, { phoneNumberId: call?.phoneNumberId, businessNumber: call?.businessNumber });
         const assistantId = agent.vapiAssistantId ?? (await defaultAgent(org)).vapiAssistantId;
-        return assistantId ? json({ assistantId }) : json({ error: "No assistant configured. Please call again later." });
+        if (!assistantId) return json({ error: "No assistant configured. Please call again later." });
+        // Prepaid wallet: an empty wallet takes no calls; otherwise the call is capped at what it pays for.
+        const allowance = await callAllowance(org.id, 900);
+        if (!allowance.ok) return json({ error: "Sorry, this line is not available right now. Please try again later." });
+        return json({ assistantId, assistantOverrides: { maxDurationSeconds: allowance.maxSeconds, metadata: { orgId: org.id } } });
       }
       case "status-update":
         if (message.status === "in-progress") await recordSuccess(org, "vapi");
@@ -101,6 +107,7 @@ export async function vapiHook(req: NextRequest, org: Org | null) {
             result = await runTool(org, call, name, t.function?.arguments ?? t.arguments);
           } catch (e) {
             console.error("[vapi tool]", org.id, name, e instanceof Error ? e.message : e);
+            void logOps("tool", `${name}: ${e instanceof Error ? e.message : e}`, { orgId: org.id });
             result = FALLBACK;
           }
           results.push({ name, toolCallId: t.id ?? "", result });
@@ -112,6 +119,7 @@ export async function vapiHook(req: NextRequest, org: Org | null) {
     }
   } catch (e) {
     console.error("[vapi webhook]", org.id, message.type, e instanceof Error ? e.message : e);
+    await logOps("webhook", `${message.type}: ${e instanceof Error ? e.message : e}`, { orgId: org.id });
     return json({ error: "Server error" }, 500);
   }
 }
@@ -148,7 +156,7 @@ export async function dograhHook(req: NextRequest, org: Org | null) {
     }
     if (!ev.report.messages.length && ev.transcriptUrl) {
       const s = await getSettings(org.id);
-      ev.report.messages = await fetchTranscript(ev.transcriptUrl, s.dograhBaseUrl, orgKeys(org, s).dograhApiKey);
+      ev.report.messages = await fetchTranscript(ev.transcriptUrl, s.dograhBaseUrl, (await orgKeys(org, s)).dograhApiKey);
     }
     if (ev.report.messages.some((m) => m.role === "user")) ev.report.customerSpoke = true;
     await recordSuccess(org, "dograh");
@@ -156,6 +164,7 @@ export async function dograhHook(req: NextRequest, org: Org | null) {
     return json({ ok: true });
   } catch (e) {
     console.error("[dograh webhook]", org.id, e instanceof Error ? e.message : e);
+    await logOps("webhook", e, { orgId: org.id });
     return json({ error: "Server error" }, 500);
   }
 }
@@ -178,6 +187,7 @@ export async function dograhToolHook(req: NextRequest, org: Org | null, name: st
     return json(JSON.parse(await runTool(org, ref, name.slice(0, 40), args)));
   } catch (e) {
     console.error("[dograh tool]", org.id, name, e instanceof Error ? e.message : e);
+    void logOps("tool", `${name}: ${e instanceof Error ? e.message : e}`, { orgId: org.id });
     return json(JSON.parse(FALLBACK));
   }
 }
@@ -192,7 +202,7 @@ export async function twilioHook(req: NextRequest, org: Org | null, signedUrl: s
   if (!org) return new NextResponse("Not found", { status: 404 });
   const params = Object.fromEntries(new URLSearchParams(raw));
   const s = await getSettings(org.id);
-  if (!twilioValid(orgKeys(org, s).twilioAuthToken ?? undefined, req.headers.get("x-twilio-signature"), signedUrl, params)) {
+  if (!twilioValid((await orgKeys(org, s)).twilioAuthToken ?? undefined, req.headers.get("x-twilio-signature"), signedUrl, params)) {
     badSecret(ip);
     return new NextResponse("Forbidden", { status: 403 });
   }

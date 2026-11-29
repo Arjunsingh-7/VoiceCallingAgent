@@ -1,6 +1,8 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useFormAction as useActionState } from "@/lib/use-form-action";
+
+import { useState } from "react";
 import { CircleCheck, Plus, Trash2 } from "lucide-react";
 import { CONDITION_OPERATORS, type ConditionOperator, type ScoringConfig } from "@/lib/intel/types";
 import { saveScoringAction } from "../actions";

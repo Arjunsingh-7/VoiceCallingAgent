@@ -1,26 +1,29 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Mic, MicOff, PhoneCall, PhoneOff } from "lucide-react";
+import Link from "@/components/PortalLink";
+import { ArrowRight, Loader2, Mic, MicOff, PhoneCall, PhoneOff } from "lucide-react";
 import type Vapi from "@vapi-ai/web";
 import { cn } from "@/lib/util";
-import type { BuildResult } from "./actions";
+import { checkMicrophone } from "../_components/voice-page";
+import { saveBrowserTest, type StartResult } from "./actions";
 
 type Line = { role: "assistant" | "user"; text: string; final: boolean };
+type Saving = { state: "none" | "saving" | "saved" | "failed"; callId?: number; recording?: boolean };
+
+const wait = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 
 /**
- * Talk to an assistant from the browser (a Vapi web call, no phone number used).
- * - `assistantId`: a connected agent — the call is saved as a browser test (Calls → Browser tests).
- * - `prepare`: builds an inline, unsaved test assistant on the server right before the call starts
- *   (an agent that is not connected yet, or the quick test without an agent).
+ * Talk to an agent from the browser (no phone number used). `start` asks the server to create the call
+ * (with the platform's keys, capped by the wallet); the browser only joins the call room it gets back.
+ * When the call ends, the page asks the server to save it (transcript + recording) as a browser test and
+ * to charge the wallet, so nothing depends on the provider's webhook reaching this app.
  */
 export function TestCall({
-  publicKey, assistantId, prepare, variables, title, badge,
+  agentId, start: startCall, title, badge,
 }: {
-  publicKey: string;
-  assistantId?: string;
-  prepare?: () => Promise<BuildResult>;
-  variables: Record<string, string>;
+  agentId?: number;
+  start: () => Promise<StartResult>;
   title: string;
   badge: string;
 }) {
@@ -33,6 +36,29 @@ export function TestCall({
   const [error, setError] = useState("");
   const [seconds, setSeconds] = useState(0);
   const box = useRef<HTMLOListElement>(null);
+  const callId = useRef<string | null>(null);
+  const saved = useRef(new Set<string>());
+  const [saving, setSaving] = useState<Saving>({ state: "none" });
+
+  /** Read the finished call back from Vapi until the transcript and recording are stored (about 30 s at most). */
+  async function persist() {
+    const id = callId.current;
+    if (!id || saved.current.has(id)) return;
+    saved.current.add(id);
+    setSaving({ state: "saving" });
+    let last: Saving = { state: "failed" };
+    for (let i = 0; i < 10; i++) {
+      await wait(i === 0 ? 2500 : 3500);
+      const r = await saveBrowserTest(id, agentId ?? null).catch(() => null);
+      if (r?.status === "saved") {
+        last = { state: "saved", callId: r.callId, recording: Boolean(r.hasRecording) };
+        // The recording link can arrive a few seconds after the transcript.
+        if (r.hasRecording || i >= 6) break;
+        setSaving(last);
+      }
+    }
+    setSaving(last);
+  }
 
   useEffect(() => () => void vapi.current?.stop(), []);
   useEffect(() => {
@@ -49,22 +75,20 @@ export function TestCall({
     setLines([]);
     setSeconds(0);
     setMuted(false);
+    setSaving({ state: "none" });
+    callId.current = null;
     try {
-      let target: string | Record<string, unknown> | undefined = assistantId;
-      let values = variables;
-      if (!target && prepare) {
-        setState("preparing");
-        const built = await prepare();
-        if (built.error || !built.assistant) {
-          setError(built.error ?? "Could not prepare the test assistant.");
-          setState("idle");
-          return;
-        }
-        target = built.assistant;
-        values = { ...variables, ...(built.variables ?? {}) };
+      // Ask for the microphone first: a blocked microphone otherwise gives a call where the agent never hears you.
+      const micError = await checkMicrophone();
+      if (micError) {
+        setError(micError);
+        setState("idle");
+        return;
       }
-      if (!target) {
-        setError("Nothing to call yet.");
+      setState("preparing");
+      const made = await startCall();
+      if (made.error || !made.webCallUrl) {
+        setError(made.error ?? "The test call could not be started.");
         setState("idle");
         return;
       }
@@ -72,18 +96,18 @@ export function TestCall({
       if (!vapi.current) {
         // Loaded only when needed, so the rest of the portal stays light.
         const { default: VapiClient } = await import("@vapi-ai/web");
-        const v = new VapiClient(publicKey, undefined, { avoidEval: true });
+        // The call is created on the server: the browser holds no key, it only joins the room.
+        const v = new VapiClient("server-created-call", undefined, { avoidEval: true });
         v.on("call-start", () => setState("live"));
-        v.on("call-end", () => { setState("ended"); setSpeaking(false); setLevel(0); });
+        v.on("call-end", () => { setState("ended"); setSpeaking(false); setLevel(0); void persist(); });
         v.on("speech-start", () => setSpeaking(true));
         v.on("speech-end", () => setSpeaking(false));
         v.on("volume-level", (l: number) => setLevel(l));
         v.on("error", (e: unknown) => {
-          console.error("[vapi test-call error]", e);
-          const err = e as { errorMsg?: string; error?: { message?: string; msg?: string }; message?: string };
-          const msg = err?.error?.message ?? err?.error?.msg ?? err?.errorMsg ?? err?.message;
-          setError(typeof msg === "string" && msg ? msg : "The call failed. Check the Vapi public key, the assistant and microphone permission.");
+          const msg = (e as { error?: { message?: string }; message?: string })?.error?.message ?? (e as { message?: string })?.message;
+          setError(typeof msg === "string" && !/vapi|daily|key|token/i.test(msg) ? msg : "The call was interrupted. Check your microphone and internet connection, then try again.");
           setState("ended");
+          void persist();
         });
         v.on("message", (m: { type?: string; role?: string; transcript?: string; transcriptType?: string }) => {
           if (m.type !== "transcript" || !m.transcript || (m.role !== "assistant" && m.role !== "user")) return;
@@ -97,10 +121,12 @@ export function TestCall({
         });
         vapi.current = v;
       }
-      // The SDK accepts an assistant id or a full (inline) assistant object.
-      await vapi.current.start(target as Parameters<Vapi["start"]>[0], { variableValues: values });
+      callId.current = made.id ?? null;
+      await vapi.current.reconnect({ webCallUrl: made.webCallUrl, id: made.id });
+      setState((st) => (st === "connecting" ? "live" : st));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not start the call.");
+      console.warn("[test call]", e);
+      setError("Could not join the call. Check your internet connection and try again.");
       setState("idle");
     }
   }
@@ -137,6 +163,18 @@ export function TestCall({
           )}
         </div>
         {error && <p role="alert" className="mt-4 rounded-lg border border-failed/30 bg-failed/10 px-3 py-2 text-left text-sm text-failed">{error}</p>}
+        {saving.state !== "none" && (
+          <p role="status" className="mt-4 rounded-lg border border-line bg-card px-3 py-2 text-left text-sm text-ink-2">
+            {saving.state === "saving" && <span className="inline-flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Saving the call and recording…</span>}
+            {saving.state === "saved" && (
+              <>
+                {saving.recording ? "Saved with the recording." : "Saved. The recording was not available from Vapi (is recording switched on for this assistant?)."}{" "}
+                {saving.callId && <Link href={`/app/calls/${saving.callId}`} className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">Open the call <ArrowRight size={13} /></Link>}
+              </>
+            )}
+            {saving.state === "failed" && "The call could not be saved. Check the Vapi private key on the Connections page."}
+          </p>
+        )}
       </div>
       <div className="glass flex min-h-[420px] flex-col rounded-xl">
         <p className="border-b border-line px-4 py-3 text-sm font-semibold">Live transcript</p>
