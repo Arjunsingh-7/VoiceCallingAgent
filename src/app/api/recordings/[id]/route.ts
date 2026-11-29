@@ -92,6 +92,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   }
 
   // If the stored signed URL expired (or was truncated/rejected), ask Vapi for a fresh recording URL.
+  let refreshErr: string | null = null;
   if ((!upstream || !upstream.ok) && call?.provider === "vapi" && call.externalId) {
     try {
       const fresh = await refreshVapiRecordingUrl(user.orgId, call.externalId);
@@ -102,15 +103,21 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         }
         upstream = await fetchRecording(freshUrl, rangeHeader);
         fetchErr = null;
+      } else {
+        refreshErr = "no fresh URL from Vapi";
       }
     } catch (e) {
-      fetchErr = e instanceof Error ? e.message : fetchErr;
+      refreshErr = e instanceof Error ? e.message : "refresh failed";
     }
   }
 
   if (fetchErr && !upstream) return NextResponse.json({ error: "Recording unavailable", detail: fetchErr }, { status: 502 });
   if (!upstream) return NextResponse.json({ error: "Recording unavailable", detail: "redirect blocked" }, { status: 502 });
-  if (!upstream.ok || !upstream.body) return NextResponse.json({ error: "Recording unavailable", upstreamStatus: upstream.status }, { status: 502 });
+  if (!upstream.ok || !upstream.body) {
+    const body = await upstream.text().catch(() => "");
+    const code = body.match(/<Code>([^<]+)<\/Code>/)?.[1] ?? body.match(/"message"\s*:\s*"([^"]+)"/)?.[1] ?? body.slice(0, 120).replace(/\s+/g, " ").trim();
+    return NextResponse.json({ error: "Recording unavailable", upstreamStatus: upstream.status, detail: [code, refreshErr].filter(Boolean).join(" | ") || undefined }, { status: 502 });
+  }
   const length = Number(upstream.headers.get("content-length") ?? 0);
   if (length > MAX_BYTES) return NextResponse.json({ error: "Recording too large" }, { status: 413 });
 

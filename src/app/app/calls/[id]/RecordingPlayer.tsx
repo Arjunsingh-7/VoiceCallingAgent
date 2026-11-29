@@ -61,8 +61,8 @@ export function RecordingPlayer({ callId }: { callId: number }) {
           const r = await fetch(src);
           if (!r.ok) {
             const j = (await r.json().catch(() => null)) as { upstreamStatus?: number; detail?: string } | null;
-            const extra = j?.upstreamStatus ? ` · upstream ${j.upstreamStatus}` : j?.detail ? ` · ${j.detail}` : "";
-            setError(`The recording could not be loaded (HTTP ${r.status}${extra}). It may have expired at the provider.`);
+            const extra = [j?.upstreamStatus ? `upstream ${j.upstreamStatus}` : "", j?.detail ?? ""].filter(Boolean).join(" · ");
+            setError(`The recording could not be loaded (HTTP ${r.status}${extra ? ` · ${extra}` : ""}). It may have expired at the provider.`);
             return;
           }
         } catch {
