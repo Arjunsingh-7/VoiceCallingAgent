@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BrainCircuit, FileSpreadsheet, Lock, PhoneIncoming, PhoneOutgoing, ShieldCheck } from "lucide-react";
+import { ArrowLeft, BrainCircuit, FileSpreadsheet, Lock, PhoneIncoming, PhoneOutgoing, ShieldCheck } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { TRIAL_DAYS } from "@/lib/billing/plans";
 import s from "./auth.module.css";
@@ -57,10 +57,13 @@ export function AuthShell({ children, title, intro }: { children: React.ReactNod
 
       <section className="flex min-w-0 items-start justify-center px-4 py-10 sm:px-8 lg:items-center">
         <div className="w-full max-w-[480px]">
-          <div className="mb-6 lg:hidden">
-            <Link href="/" aria-label="MultiVoice home"><Logo /></Link>
-            <p className="mt-3 text-sm text-muted">AI voice agents that answer, call, qualify and book — for any business.</p>
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <Link href="/" aria-label="MultiVoice home" className="lg:hidden"><Logo /></Link>
+            <Link href="/" className="btn btn-ghost ml-auto h-9 px-3 text-xs font-semibold">
+              <ArrowLeft size={14} /> Homepage
+            </Link>
           </div>
+          <p className="mb-6 text-sm text-muted lg:hidden">AI voice agents that answer, call, qualify and book — for any business.</p>
           {title && <h1 className="text-[1.75rem] font-bold leading-tight tracking-[-0.025em] text-ink">{title}</h1>}
           {intro && <p className="mt-2 text-[0.95rem] text-muted">{intro}</p>}
           {children}

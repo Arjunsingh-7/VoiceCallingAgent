@@ -71,8 +71,12 @@ export async function login(_prev: FormState, formData: FormData): Promise<FormS
 
 export async function logout(formData?: FormData) {
   (await cookies()).set(SESSION_COOKIE, "", clearedSessionCookie);
-  // "Sign out and create a new account" on the sign-up page comes back to the sign-up form.
-  redirect(formData?.get("to") === "signup" ? "/signup" : "/login");
+  // "Sign out and create a new account" / "use another account" on auth pages stay on that form;
+  // normal sign-out from the app redirects to the landing page.
+  const to = formData?.get("to");
+  if (to === "signup") redirect("/signup");
+  if (to === "login") redirect("/login");
+  redirect("/");
 }
 
 // ---------------------------------------------------------------- create an account
