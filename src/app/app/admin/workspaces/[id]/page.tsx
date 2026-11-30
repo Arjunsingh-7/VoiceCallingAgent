@@ -7,6 +7,7 @@ import { workspaceHealth } from "@/lib/admin/health";
 import { callLength, healthRange } from "@/lib/admin/privacy";
 import { scrub } from "@/lib/ops";
 import { workspaceDetail } from "@/lib/admin/queries";
+import { workspaceLoginSummary } from "@/lib/admin/login-metrics";
 import { LLM_PROVIDERS, LLM_PROVIDER_IDS } from "@/lib/ai/providers";
 import { VAPI_VOICES } from "@/lib/agent-config";
 import { requirePlatformAdmin } from "@/lib/auth/platform";
@@ -40,7 +41,7 @@ export default async function WorkspaceAdminPage({ params, searchParams }: { par
   const sp = await searchParams;
   const txPage = Math.max(1, Math.floor(Number(sp.tx) || 1));
   const hr = healthRange(sp.hr);
-  const [d, h] = await Promise.all([workspaceDetail(id, txPage), workspaceHealth(id, hr)]);
+  const [d, h, logins] = await Promise.all([workspaceDetail(id, txPage), workspaceHealth(id, hr), workspaceLoginSummary(id)]);
   if (!d) notFound();
   const { org } = d;
   const left = minutesLeft(org.walletPaise, org.creditLimitPaise, d.effectiveRatePaise);
@@ -338,6 +339,11 @@ export default async function WorkspaceAdminPage({ params, searchParams }: { par
 
         <Card>
           <CardHeader title="Members" sub="Role, masked e-mail and last sign-in only" icon={Users} />
+          <p className="soft mb-3 rounded-xl px-3 py-2 text-xs text-muted">
+            Last 7 days: <span className="digits font-semibold text-ink">{logins.activeUsers7d}</span> of {d.users.length} active ·{" "}
+            <span className="digits font-semibold text-ink">{logins.logins7d}</span> sign-ins ·{" "}
+            <span className={`digits font-semibold ${logins.failedLogins7d >= 5 && logins.failedLogins7d > logins.logins7d ? "text-failed" : "text-ink"}`}>{logins.failedLogins7d}</span> failed
+          </p>
           <ul className="divide-y divide-line text-sm">
             {d.users.map((u) => (
               <li key={u.id} className="py-2.5">

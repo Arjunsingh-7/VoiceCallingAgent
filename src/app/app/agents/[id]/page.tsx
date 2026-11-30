@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "@/components/PortalLink";
+import { MAX_TRANSFER_TARGETS, parseTransferTargets } from "@/lib/transfer-targets";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Bot, BookOpen, Globe2, Phone, Sparkles, Star } from "lucide-react";
 import { CARTESIA_MODELS, ELEVENLABS_MODELS, LANGUAGES, SARVAM_MODELS, SARVAM_SPEAKERS, VAPI_VOICES, VOICE_PRESETS, VOICE_PROVIDERS, buildSystemPrompt } from "@/lib/agent-config";
@@ -45,6 +46,8 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
   if (!Number.isSafeInteger(id) || id <= 0) notFound();
   const agent = await user.db.agent.findUnique({ where: { id } });
   if (!agent) notFound();
+  const teams = parseTransferTargets(agent.transferTargets);
+  const shownTeams = Math.min(MAX_TRANSFER_TARGETS, Math.max(3, teams.length + 1));
   const org = (await loadOrg(user.orgId))!;
   const s = await getSettings(user.orgId);
   const keys = (await orgKeys(org, s));
@@ -118,10 +121,41 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
                 </div>
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
                   {platform && <LlmFields provider={agent.llmProvider} model={agent.llmModel} keyed={LLM_PROVIDER_IDS.filter((p) => llmKey(keys, p))} />}
-                  <Field label="Hand-over number (optional)" hint="Live transfer to a person, +E.164"><input name="transferNumber" defaultValue={agent.transferNumber ?? ""} placeholder="+919876543210" className="input" /></Field>
+                  <Field label="General hand-over number (optional)" hint="Any person, when no team below fits. +E.164"><input name="transferNumber" defaultValue={agent.transferNumber ?? ""} placeholder="+919876543210" className="input" /></Field>
                   <Field label="Extra instructions" hint="Offers, tone, things to always or never say (max 4,000 characters)" wide>
                     <textarea name="agentInstructions" rows={4} maxLength={4000} defaultValue={agent.agentInstructions ?? ""} placeholder="e.g. Always mention our free site-visit pickup. Never discuss competitors." className="input" />
                   </Field>
+                </div>
+                <p className="eyebrow mb-1 mt-6 text-primary">Connect the caller to a person</p>
+                <p className="mb-3 text-xs text-muted">
+                  The agent offers &ldquo;For more details I can connect you to our Sales / Technical person&rdquo; and transfers only after the caller says yes.
+                  Phone calls only (a browser test call cannot be transferred). Numbers are never read out to callers. Save, then press Activate / update.
+                </p>
+                <div className="space-y-2">
+                  {Array.from({ length: MAX_TRANSFER_TARGETS }, (_, i) => {
+                    const t = teams[i];
+                    return (
+                      <div key={i} className="grid gap-2 sm:grid-cols-[10rem_11rem_1fr]">
+                        <input name={`transfer_name_${i}`} defaultValue={t?.name ?? ""} maxLength={40} placeholder={i === 0 ? "Sales" : i === 1 ? "Technical support" : "Team name"} aria-label={`Team ${i + 1} name`} className="input" />
+                        <input name={`transfer_number_${i}`} defaultValue={t?.number ?? ""} maxLength={20} placeholder="+919876543210" aria-label={`Team ${i + 1} phone number`} className="input" />
+                        <input name={`transfer_when_${i}`} defaultValue={t?.when ?? ""} maxLength={200} placeholder={i === 0 ? "Prices, offers, buying or a quote" : i === 1 ? "Installation, faults, technical questions" : "When should the AI connect to this team?"} aria-label={`Team ${i + 1}: when to connect`} className="input" />
+                      </div>
+                    );
+                  }).slice(0, shownTeams)}
+                  {shownTeams < MAX_TRANSFER_TARGETS && (
+                    <details className="text-sm">
+                      <summary className="cursor-pointer font-semibold text-primary">More teams</summary>
+                      <div className="mt-2 space-y-2">
+                        {Array.from({ length: MAX_TRANSFER_TARGETS }, (_, i) => i).slice(shownTeams).map((i) => (
+                          <div key={i} className="grid gap-2 sm:grid-cols-[10rem_11rem_1fr]">
+                            <input name={`transfer_name_${i}`} maxLength={40} placeholder="Team name" aria-label={`Team ${i + 1} name`} className="input" />
+                            <input name={`transfer_number_${i}`} maxLength={20} placeholder="+919876543210" aria-label={`Team ${i + 1} phone number`} className="input" />
+                            <input name={`transfer_when_${i}`} maxLength={200} placeholder="When should the AI connect to this team?" aria-label={`Team ${i + 1}: when to connect`} className="input" />
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  )}
                 </div>
                 {platform ? (
                   <>

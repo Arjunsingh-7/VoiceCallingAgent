@@ -83,6 +83,45 @@
   {
     "type": "function",
     "function": {
+      "name": "book_consultation",
+      "description": "The caller clearly said YES to a free consultation with the team. Saves them as an interested lead with name and mobile number (and a preferred time if they chose one). Call only after a clear yes.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The caller's name as they said it"
+          },
+          "phone": {
+            "type": "string",
+            "description": "Mobile number ONLY if they want a different number than the one they are calling from; digits as spoken, e.g. 9876543210"
+          },
+          "date": {
+            "type": "string",
+            "description": "Preferred day, YYYY-MM-DD (optional)"
+          },
+          "time": {
+            "type": "string",
+            "description": "Preferred time, HH:MM 24-hour (optional)"
+          },
+          "topic": {
+            "type": "string",
+            "description": "What they want to discuss, in a few words (optional)"
+          },
+          "email": {
+            "type": "string",
+            "description": "Email if they gave one (optional)"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "schedule_callback",
       "description": "The caller wants to be called back later. The system calls them again at that time.",
       "parameters": {

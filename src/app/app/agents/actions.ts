@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { Prisma } from "@prisma/client";
+import { readTransferForm } from "@/lib/transfer-targets";
 import { SARVAM_MODELS, SARVAM_SPEAKERS, isLlmProvider, validLlmModel, LLM_PROVIDER_IDS } from "@/lib/ai/providers";
 import { MAX_AGENTS, agentTemplate, splitList } from "@/lib/agents";
 import { audit } from "@/lib/audit";
@@ -125,6 +127,8 @@ export async function saveAgentConfig(_p: ActionState, fd: FormData): Promise<Ac
   }
   // Speeds above 1.2× are only for Sarvam (its pace range is wider); other voices stay in 0.8–1.2.
   if (d.voiceProvider !== "sarvam") d.voiceSpeed = Math.min(1.2, Math.max(0.8, d.voiceSpeed));
+  const transfers = readTransferForm((k) => str(fd, k, 300));
+  if ("error" in transfers) return fail(transfers.error);
   const twilio = splitList(d.twilioPhoneNumbers);
   const vapiNums = splitList(d.vapiPhoneNumbers);
   // A phone number (or assistant) answers for one agent only, or inbound calls would be ambiguous.
@@ -144,6 +148,7 @@ export async function saveAgentConfig(_p: ActionState, fd: FormData): Promise<Ac
       customGoals: d.customGoals.trim() || null,
       customBooking: d.customBooking || null,
       transferNumber: d.transferNumber || null,
+      transferTargets: transfers.targets.length ? transfers.targets : Prisma.DbNull,
       twilioPhoneNumbers: twilio.join(",") || null,
       vapiPhoneNumbers: vapiNums.join(",") || null,
       vapiAssistantId: d.vapiAssistantId || null,
@@ -152,7 +157,7 @@ export async function saveAgentConfig(_p: ActionState, fd: FormData): Promise<Ac
   });
   // The default agent's industry is the workspace's main industry (sign-up choice, website texts).
   if (agent.isDefault && agent.industry !== d.industry) await prisma.organization.update({ where: { id: user.orgId }, data: { industry: d.industry } });
-  await audit(user.orgId, user.id, "agent.update", "Agent", id, { industry: d.industry, language: d.language, voice: `${d.voiceProvider}:${d.voiceId}`, model: `${d.llmProvider}:${d.llmModel}` });
+  await audit(user.orgId, user.id, "agent.update", "Agent", id, { industry: d.industry, language: d.language, transferTeams: transfers.targets.length, voice: `${d.voiceProvider}:${d.voiceId}`, model: `${d.llmProvider}:${d.llmModel}` });
   revalidateAgents(id);
   if (!platform) return ok(agent.vapiAssistantId ? "Saved. Press “Activate / update agent” to send the changes to the live agent." : "Saved. Press “Activate agent” to put this agent live.");
   return ok(agent.vapiAssistantId ? "Saved. Press “Connect / update Vapi” to send the changes to the live assistant." : "Saved. Press “Connect / update Vapi” to create this agent's assistant.");

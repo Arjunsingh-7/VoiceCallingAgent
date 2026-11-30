@@ -91,6 +91,7 @@ export const AUTOMATION_EVENTS = [
   "lead.qualified",
   "lead.followup_required",
   "appointment.booked",
+  "consultation.requested",
   "export.requested",
 ] as const;
 export type AutomationEvent = (typeof AUTOMATION_EVENTS)[number];

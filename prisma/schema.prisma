@@ -131,6 +131,8 @@ model Organization {
   automationLogs      AutomationLog[]
   apiTokens           ApiToken[]
   phoneNumbers        PhoneNumber[]
+  consultations       Consultation[]
+  supportTickets      SupportTicket[]
 }
 
 /**
@@ -161,6 +163,8 @@ model Agent {
   customGoals       String?             @db.Text
   customBooking     String?             @db.VarChar(60)
   transferNumber    String?             @db.VarChar(20)
+  /// "Connect me to a person": up to 6 departments [{ name, number, when }] the AI can transfer to.
+  transferTargets   Json?
   /// "office" = soft front-desk ambience on phone calls, "off" = silence.
   backgroundSound   String              @default("office") @db.VarChar(10)
   vapiAssistantId   String?             @db.VarChar(80)
@@ -181,6 +185,7 @@ model Agent {
   contacts          Contact[]
   documents         KnowledgeDocument[]
   phoneNumbers      PhoneNumber[]
+  consultations     Consultation[]
 
   @@index([organizationId])
 }
@@ -203,6 +208,7 @@ model User {
   tasks          Task[]
   documents      KnowledgeDocument[]
   resetTokens    PasswordResetToken[]
+  supportTickets SupportTicket[]
 
   @@index([organizationId])
 }
@@ -267,6 +273,7 @@ model Contact {
   calls          Call[]
   tasks          Task[]
   appointments   Appointment[]
+  consultations  Consultation[]
 
   @@unique([organizationId, phone])
   @@index([organizationId, status])
@@ -312,6 +319,7 @@ model Call {
   events         CallEvent[]
   analysis       CallAnalysis?
   answers        ExtractedAnswer[]
+  consultation   Consultation?
 
   @@index([organizationId, startedAt])
   @@index([organizationId, outcome])
@@ -858,4 +866,57 @@ model OpsEvent {
 
   @@index([createdAt])
   @@index([organizationId, createdAt])
+}
+
+/// A caller who said yes to a consultation during a call: name + mobile number (+ preferred time) saved live
+/// by the AI (book_consultation tool). Customer data: tenant-scoped, never shown in the platform admin console.
+model Consultation {
+  id             Int           @id @default(autoincrement())
+  organizationId Int
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  callId         Int?          @unique
+  call           Call?         @relation(fields: [callId], references: [id], onDelete: SetNull)
+  contactId      Int?
+  contact        Contact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  agentId        Int?
+  agent          Agent?        @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  name           String        @db.VarChar(120)
+  phone          String        @db.VarChar(20)
+  email          String?       @db.VarChar(160)
+  topic          String?       @db.VarChar(300)
+  preferredAt    DateTime?
+  preferredLabel String?       @db.VarChar(80)
+  /// interested | scheduled | contacted | done | cancelled
+  status         String        @default("interested") @db.VarChar(20)
+  isTest         Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, status])
+}
+
+/// "Help & support": a customer reports a problem (calls, number, payment, app). The platform owner sees only
+/// what the customer wrote here — never their calls or contacts.
+model SupportTicket {
+  id             Int           @id @default(autoincrement())
+  organizationId Int
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         Int?
+  user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  /// calls | number | payment | app | other
+  category       String        @db.VarChar(20)
+  subject        String        @db.VarChar(140)
+  message        String        @db.VarChar(4000)
+  /// The app page the customer was on (path only, no query string).
+  pagePath       String?       @db.VarChar(200)
+  /// open | in_progress | resolved
+  status         String        @default("open") @db.VarChar(20)
+  adminReply     String?       @db.VarChar(4000)
+  repliedAt      DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([organizationId, createdAt])
+  @@index([status, createdAt])
 }

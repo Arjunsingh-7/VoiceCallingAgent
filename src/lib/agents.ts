@@ -1,4 +1,5 @@
 import "server-only";
+import { parseTransferTargets } from "./transfer-targets";
 import type { Agent } from "@prisma/client";
 import type { AgentSettings } from "./agent-config";
 import { INDUSTRY_IDS, industryOf, type IndustryId } from "./industries";
@@ -88,6 +89,7 @@ export function agentSettings(agent: Agent, s: Pick<AppSettings, "businessName" 
     timezone: s.timezone,
     followUpHours: s.followUpHours,
     transferNumber: agent.transferNumber,
+    transferTargets: parseTransferTargets(agent.transferTargets),
     backgroundSound: agent.backgroundSound,
   };
 }

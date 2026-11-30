@@ -3,6 +3,7 @@ import { prisma } from "../db";
 import { exportRows } from "../exports/rows";
 import { openConfig, type SheetsConfig, type WebhookConfig } from "../integrations/config";
 import { upsertSheetRow } from "../integrations/google-sheets";
+import { syncConsultationToSheet } from "../consultations";
 import { mapPayload, nextRetryDelayMs, retryableStatus, signBody } from "../integrations/webhook";
 import { forOrg } from "../tenant";
 import { assertPublicHttpsUrl } from "./safe-url";
@@ -87,6 +88,22 @@ export async function syncCallToSheet(organizationId: number, cfg: SheetsConfig,
   }
 }
 
+/** A consultation (name, mobile, preferred time …) → its own row, keyed by Consultation ID. */
+async function consultationToSheet(organizationId: number, cfg: SheetsConfig, payload: unknown): Promise<Outcome> {
+  const started = Date.now();
+  const id = Number(((payload as { data?: { consultationId?: unknown } })?.data ?? {}).consultationId);
+  if (!Number.isSafeInteger(id) || id <= 0) return { ok: true, retryable: false, durationMs: 0, note: "No consultation in this event." };
+  if (!cfg.spreadsheetId || !cfg.worksheet) return { ok: false, error: "Choose a spreadsheet and worksheet first.", retryable: false, durationMs: 0 };
+  try {
+    const result = await syncConsultationToSheet(organizationId, cfg, id);
+    if (result === "missing") return { ok: true, retryable: false, durationMs: Date.now() - started, note: "The consultation was deleted." };
+    return { ok: true, code: 200, retryable: false, durationMs: Date.now() - started, note: result === "updated" ? "Row updated" : "Row added" };
+  } catch (e) {
+    const status = (e as { status?: number }).status;
+    return { ok: false, code: status ?? null, error: (e instanceof Error ? e.message : "Google Sheets error").slice(0, 300), retryable: !status || retryableStatus(status), durationMs: Date.now() - started };
+  }
+}
+
 async function deliverOne(row: { id: string; organizationId: number; event: string; idempotencyKey: string; payload: unknown; integration: { type: string; configEnc: string; mapping: unknown; active: boolean; deletedAt: Date | null } }): Promise<Outcome> {
   const i = row.integration;
   if (!i.active || i.deletedAt) return { ok: false, error: "The integration is switched off.", retryable: false, durationMs: 0 };
@@ -96,6 +113,7 @@ async function deliverOne(row: { id: string; organizationId: number; event: stri
     const body = mapPayload(row.payload as Record<string, unknown>, (i.mapping as Record<string, string> | null) ?? null);
     return sendWebhook(cfg, row.event, row.idempotencyKey, body);
   }
+  if (row.event.startsWith("consultation.")) return consultationToSheet(row.organizationId, cfg, row.payload);
   const callId = callIdOf(row.payload);
   if (!callId) return { ok: true, retryable: false, durationMs: 0, note: "No call in this event; nothing to write to the sheet." };
   const cols = ((i.mapping as { columns?: unknown } | null)?.columns ?? null) as string[] | null;

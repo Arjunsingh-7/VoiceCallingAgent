@@ -1,5 +1,6 @@
 import "server-only";
 import toolDefs from "../../vapi/tools.json";
+import { parseTransferTargets, transferDestinations } from "./transfer-targets";
 import type { Prisma } from "@prisma/client";
 import { buildModel, buildSystemPrompt, buildTranscriber, buildTurnTaking, buildVoice, firstMessage, type VoiceContext } from "./agent-config";
 import { scrub } from "./ai/llm";
@@ -61,7 +62,7 @@ export async function syncVapi(org: Org, onlyAgentId?: number): Promise<string[]
     const tool = match ? await vapiApi<Tool>(key, "PATCH", `/tool/${match.id}`, body) : await vapiApi<Tool>(key, "POST", "/tool", { type: "function", ...body });
     toolIds.push(tool.id);
   }
-  log.push(`${toolIds.length} tools ready (knowledge search, lead details, booking, callback, follow-up, Do-Not-Call, outcome, record answer).`);
+  log.push(`${toolIds.length} tools ready (knowledge search, lead details, booking, consultation, callback, follow-up, Do-Not-Call, outcome, record answer).`);
 
   // Bring-your-own AI / voice keys from Connections → Vapi credentials. Optional and never blocks Connect.
   // Only the platform owner's keys are registered: every workspace calls through the platform's accounts.
@@ -145,7 +146,8 @@ async function upsertAssistant(
   const questionnaire = a.questionnaireId ? await loadQuestionnaire(org.db, a.questionnaireId) : null;
   const questions = questionnaire?.fields.length ? questionnairePrompt(questionnaire) : null;
   const inlineTools: Record<string, unknown>[] = [{ type: "endCall" }];
-  if (a.transferNumber && !a.isDemo) inlineTools.push({ type: "transferCall", destinations: [{ type: "number", number: a.transferNumber, message: "Please hold, I am connecting you to a team member." }] });
+  const destinations = a.isDemo ? [] : transferDestinations(parseTransferTargets(a.transferTargets), a.transferNumber);
+  if (destinations.length) inlineTools.push({ type: "transferCall", destinations });
   const name = `${s.businessName} · ${a.agentName}`.slice(0, 40);
   const body = {
     name,

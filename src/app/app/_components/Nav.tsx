@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  Activity, AlarmClock, AudioLines, BarChart3, BookOpen, Bot, BrainCircuit, Building2, CalendarCheck, Code2, Crown, IndianRupee, KeyRound, LifeBuoy, Wallet, Database, Download, Gauge, ListChecks, Phone, Plug, Headset, LayoutDashboard, Megaphone, Menu, PhoneCall, ShieldCheck, SlidersHorizontal, Target, Users, Workflow, X,
+  Activity, AlarmClock, AudioLines, BarChart3, BookOpen, Bot, BrainCircuit, Building2, CalendarCheck, CircleHelp, ClipboardCheck, Code2, Crown, Inbox, IndianRupee, KeyRound, LifeBuoy, Wallet, Database, Download, Gauge, ListChecks, Phone, Plug, Headset, LayoutDashboard, Megaphone, Menu, PhoneCall, ShieldCheck, SlidersHorizontal, Target, Users, Workflow, X,
   type LucideIcon,
 } from "lucide-react";
 import { Logo } from "@/components/Logo";
@@ -34,6 +34,7 @@ export function Nav({ canManage, isAdmin, isPlatform = false, openTasks, liveCal
         { href: "/app/leads", label: "Leads", icon: Target },
         { href: "/app/follow-ups", label: "Follow-ups", icon: AlarmClock, badge: openTasks },
         { href: "/app/appointments", label: "Appointments", icon: CalendarCheck },
+        { href: "/app/consultations", label: "Consultations", icon: ClipboardCheck },
       ],
     },
     {
@@ -88,10 +89,13 @@ export function Nav({ canManage, isAdmin, isPlatform = false, openTasks, liveCal
             { href: "/app/admin/workspaces", label: "Workspaces", icon: Building2 },
             { href: "/app/admin/pricing", label: "Pricing & Wallet", icon: IndianRupee },
             { href: "/app/admin/health", label: "Support & Health", icon: LifeBuoy },
+            { href: "/app/admin/support", label: "Support tickets", icon: Inbox },
             { href: "/app/connections", label: "Provider Keys", icon: KeyRound },
           ],
         }]
       : []),
+    // Every member can ask the platform team for help.
+    { title: "Help", items: [{ href: "/app/support", label: "Help & Support", icon: CircleHelp }] },
   ].filter((g) => g.items.length > 0);
   const isActive = (i: Item) => (i.exact ? pathname === i.href : pathname === i.href || pathname.startsWith(`${i.href}/`));
   const initials = user.name.split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase();

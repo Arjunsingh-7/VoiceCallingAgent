@@ -18,6 +18,7 @@ const EVENT_LABEL: Record<AutomationEvent, string> = {
   "lead.qualified": "Lead qualified",
   "lead.followup_required": "Follow-up required",
   "appointment.booked": "Appointment booked",
+  "consultation.requested": "Consultation booked (name + mobile)",
   "export.requested": "Export requested",
 };
 

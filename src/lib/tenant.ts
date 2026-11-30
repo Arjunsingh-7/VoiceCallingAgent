@@ -17,6 +17,8 @@ export const TENANT_MODELS = new Set([
   "AutomationLog", "ApiToken", "PhoneNumber",
   // Prepaid wallet ledger
   "WalletTransaction",
+  // Consultations booked on calls, customer support tickets
+  "Consultation", "SupportTicket",
 ]);
 
 const FILTERED = new Set([

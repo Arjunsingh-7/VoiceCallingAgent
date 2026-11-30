@@ -117,13 +117,13 @@ export function StatusBadge({ status }: { status: string }) {
   return <Badge tone={s.tone} dot>{s.label}</Badge>;
 }
 
-export function Stat({ label, value, hint, icon: Icon }: { label: string; value: React.ReactNode; hint?: string; icon?: LucideIcon }) {
+export function Stat({ label, value, hint, icon: Icon, alert = false }: { label: string; value: React.ReactNode; hint?: string; icon?: LucideIcon; alert?: boolean }) {
   return (
-    <Card className="card-hover p-4 sm:p-5">
+    <Card className={cn("card-hover p-4 sm:p-5", alert && "ring-2 ring-red-300")}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[0.8rem] font-medium text-muted">{label}</p>
-          <p className="digits mt-2 text-[1.75rem] leading-none sm:text-[2.1rem]">{value}</p>
+          <p className={cn("digits mt-2 text-[1.75rem] leading-none sm:text-[2.1rem]", alert && "text-failed")}>{value}</p>
           {hint && <p className="mt-2 text-[0.8rem] text-muted">{hint}</p>}
         </div>
         {Icon && (

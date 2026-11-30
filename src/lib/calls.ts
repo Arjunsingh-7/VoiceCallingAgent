@@ -15,6 +15,7 @@ import { emitEvent } from "./automation/events";
 import { kickAutomation } from "./automation/deliver";
 import { analyzeCall } from "./intel/analyze";
 import { chargeCall } from "./wallet";
+import { bookConsultation, type BookConsultationInput } from "./consultations";
 import { logOps } from "./ops";
 import { recordLiveAnswer } from "./intel/answers";
 import { conversationPayload } from "./intel/payload";
@@ -339,6 +340,15 @@ export async function runTool(org: Org, ref: CallRef | null, name: string, rawAr
         kickAutomation();
       }
       return JSON.stringify({ booked: true, when: label });
+    }
+    case "book_consultation": {
+      if (!row) return JSON.stringify({ saved: false, message: "No call to save this consultation on." });
+      const out = await bookConsultation(org, row, ref, parsed.data as BookConsultationInput, settings, now);
+      if (out.saved) {
+        await setOutcome(org, row.id, out.scheduled ? "APPOINTMENT_BOOKED" : "INTERESTED");
+        kickAutomation();
+      }
+      return JSON.stringify(out.reply);
     }
     case "schedule_callback": {
       let when = zonedDate(d.date!, d.time ?? "11:00", settings.timezone);

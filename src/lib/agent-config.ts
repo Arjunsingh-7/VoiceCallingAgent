@@ -18,6 +18,8 @@
 import { LLM_PROVIDERS, SARVAM_MODELS, SARVAM_SPEAKERS, resolveLlm } from "./ai/providers";
 import { industryOf } from "./industries";
 
+import { transferPrompt, type TransferTarget } from "./transfer-targets";
+
 export type AgentSettings = {
   businessName: string;
   agentName: string;
@@ -37,6 +39,8 @@ export type AgentSettings = {
   timezone: string;
   followUpHours: number;
   transferNumber: string | null;
+  /** Departments the agent may hand the caller over to (Sales, Technical …), see transfer-targets.ts. */
+  transferTargets?: TransferTarget[];
   /** "office" = soft front-desk ambience on phone calls (sounds like a real receptionist), "off" = silence. */
   backgroundSound?: string;
 };
@@ -154,8 +158,8 @@ As soon as the caller gives any of these, call \`save_contact_details\` with the
     `To book a ${ind.bookingLabel.toLowerCase()}: agree a date and time, repeat it back, then call \`book_appointment\` (date YYYY-MM-DD, time HH:MM 24-hour, notes = what it is for). Read back the "when" the tool returns.`,
     "If they want to be called later, call `schedule_callback` with the date (and time if given).",
     "If they ask not to be called again: apologise, call `mark_do_not_call`, say goodbye and end the call.",
-    s.transferNumber
-      ? "If they ask for a person, or the request is complex or sensitive, use the transferCall tool."
+    s.transferNumber || s.transferTargets?.length
+      ? "If they ask for a person, or the request is complex or sensitive, offer to connect them (see [Connecting the caller to a person])."
       : "If they ask for a person, call `create_follow_up` so the team calls back, and tell them when.",
     "Before ending, if no other tool set a result, call `record_outcome` with INTERESTED, NOT_INTERESTED or COMPLETED.",
     "Never take card numbers, bank details, passwords or one-time codes on the call.",
@@ -163,6 +167,16 @@ As soon as the caller gives any of these, call \`save_contact_details\` with the
   ];
   lines.push(`[Rules]
 ${rules.map((r, i) => `${i + 1}. ${r}`).join("\n")}`);
+
+  lines.push(`[Free consultation — turn interest into a booked lead]
+- When the caller sounds interested (asks about price, plans, availability, or says it sounds good), offer a free consultation with the team in one short sentence.
+- If they say yes: ask their name if you do not have it. For the mobile number, ask "Shall the team call you on this number?" — if they want another number, ask for it and read it back digit by digit. Optionally ask a preferred day and time.
+- Then call \`book_consultation\` (name, phone only if they gave a different number, date YYYY-MM-DD and time HH:MM if they chose one, topic = what they want to discuss). Read back the confirmation the tool returns. If it says a mobile number is needed, ask for it and call it again.
+- Call it only after a clear yes. Never pressure the caller; if they say no, thank them and carry on.
+- For a fixed ${ind.bookingLabel.toLowerCase()} slot they choose now, \`book_appointment\` is still right; \`book_consultation\` is for "yes, I am interested, have the team consult me".`);
+
+  const transfer = transferPrompt(s.transferTargets ?? [], s.transferNumber);
+  if (transfer) lines.push(transfer);
 
   lines.push(`[Who you are talking to (may be empty on inbound calls)]
 Name: {{customerName}} · Company: {{company}} · City: {{city}} · Notes from the team: {{notes}}`);

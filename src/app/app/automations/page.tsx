@@ -24,6 +24,7 @@ const EVENT_INFO: Record<AutomationEvent, string> = {
   "lead.qualified": "A caller scored as a hot or qualified lead.",
   "lead.followup_required": "The caller needs a follow-up or a callback.",
   "appointment.booked": "The agent booked an appointment or visit.",
+  "consultation.requested": "The caller said yes to a consultation: name, mobile number and preferred time.",
   "export.requested": "Someone queued an Excel / CSV export.",
 };
 
