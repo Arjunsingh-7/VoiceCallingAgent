@@ -167,6 +167,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
                       <Field label="Vapi phone number ids" hint="Filled by Connect; or paste ids of numbers bought in Vapi"><input name="vapiPhoneNumbers" defaultValue={agent.vapiPhoneNumbers ?? ""} className="input font-mono text-[0.8rem]" /></Field>
                       <Field label="Vapi assistant id" hint="Filled by Connect; or paste your own"><input name="vapiAssistantId" defaultValue={agent.vapiAssistantId ?? ""} className="input font-mono text-[0.8rem]" /></Field>
                       <Field label="Dograh agent UUID" hint="Backup provider (optional)"><input name="dograhAgentUuid" defaultValue={agent.dograhAgentUuid ?? ""} className="input font-mono text-[0.8rem]" /></Field>
+                      <Field label="Raya agent ID" hint="India +91 provider (from console.getraya.app, optional)"><input name="rayaAgentId" defaultValue={agent.rayaAgentId ?? ""} className="input font-mono text-[0.8rem]" /></Field>
                     </div>
                   </>
                 ) : (

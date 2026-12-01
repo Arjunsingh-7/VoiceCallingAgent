@@ -26,6 +26,7 @@ export type OrgKeys = {
   vapiApiKey: string | null;
   vapiPublicKey: string | null;
   dograhApiKey: string | null;
+  rayaApiKey: string | null;
   twilioAccountSid: string | null;
   twilioAuthToken: string | null;
   webhookSecret: string | null;
@@ -53,6 +54,7 @@ function keysFrom(s: AppSettings | null, p: boolean): OrgKeys {
     vapiApiKey: decrypt(s?.vapiApiKeyEnc) ?? (p ? env("VAPI_API_KEY") : null),
     vapiPublicKey: s?.vapiPublicKey || (p ? env("NEXT_PUBLIC_VAPI_PUBLIC_KEY") : null),
     dograhApiKey: decrypt(s?.dograhApiKeyEnc) ?? (p ? env("DOGRAH_API_KEY") : null),
+    rayaApiKey: decrypt(s?.rayaApiKeyEnc) ?? (p ? env("RAYA_API_KEY") : null),
     twilioAccountSid: s?.twilioAccountSid || (p ? env("TWILIO_ACCOUNT_SID") : null),
     twilioAuthToken: decrypt(s?.twilioAuthTokenEnc) ?? (p ? env("TWILIO_AUTH_TOKEN") : null),
     webhookSecret: decrypt(s?.webhookSecretEnc),

@@ -213,7 +213,8 @@ export async function callNow(_p: ActionState, fd: FormData): Promise<ActionStat
   try {
     const agentId = (await ownAgentId(user.db, str(fd, "agentId", 12))) ?? undefined;
     const r = await dialContact((await loadOrg(user.orgId))!, id, { manual: true, agentId });
-    via = `${r.provider === "dograh" ? "Dograh" : "Vapi"}${r.failedOver ? " (the first provider failed, so the backup took over)" : ""}`;
+    const label = r.provider === "dograh" ? "Dograh" : r.provider === "raya" ? "Raya" : "Vapi";
+    via = `${label}${r.failedOver ? " (the first provider failed, so the backup took over)" : ""}`;
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Could not start the call.";
     return fail((await isPlatformAdmin(user)) ? msg : customerMessage(msg, "The call could not be placed right now. Please try again in a minute or contact support."));
@@ -460,7 +461,10 @@ const IntegrationsInput = z.object({
   dograhInboundUrl: z.string().trim().url().max(300).refine((u) => /^https:\/\//.test(u), "Dograh inbound URL must start with https://"),
   dograhTelephonyConfigId: z.string().trim().regex(/^\d{0,9}$/, "Telephony configuration id: a number"),
   dograhFromNumberId: z.string().trim().regex(/^\d{0,9}$/, "From-number id: a number"),
-  providerOrder: z.enum(["vapi,dograh", "dograh,vapi", "vapi", "dograh"]),
+  rayaApiKey: z.string().trim().max(200),
+  rayaBaseUrl: z.string().trim().url().max(200).refine((u) => /^https:\/\//.test(u) || /^http:\/\/localhost/.test(u), "Raya base URL must start with https://"),
+  rayaCountryCode: z.string().trim().regex(/^\d{1,4}$/, "Raya country code: digits only, e.g. 91"),
+  providerOrder: z.string().trim().max(40).refine((v) => v.split(",").every((p) => p === "vapi" || p === "dograh" || p === "raya"), "Invalid provider order"),
 });
 
 /**
@@ -480,6 +484,7 @@ export async function saveIntegrations(_p: ActionState, fd: FormData): Promise<A
       vapiApiKeyEnc: secret(d.vapiApiKey),
       twilioAuthTokenEnc: secret(d.twilioAuthToken),
       dograhApiKeyEnc: secret(d.dograhApiKey),
+      rayaApiKeyEnc: secret(d.rayaApiKey),
       vapiPublicKey: d.vapiPublicKey || null,
       vapiInboundUrl: d.vapiInboundUrl || null,
       twilioAccountSid: d.twilioAccountSid || null,
@@ -487,12 +492,14 @@ export async function saveIntegrations(_p: ActionState, fd: FormData): Promise<A
       dograhInboundUrl: d.dograhInboundUrl,
       dograhTelephonyConfigId: d.dograhTelephonyConfigId ? Number(d.dograhTelephonyConfigId) : null,
       dograhFromNumberId: d.dograhFromNumberId ? Number(d.dograhFromNumberId) : null,
+      rayaBaseUrl: d.rayaBaseUrl.replace(/\/$/, ""),
+      rayaCountryCode: d.rayaCountryCode || "91",
       providerOrder: d.providerOrder,
       inboundRouter: fd.get("inboundRouter") === "on",
     },
   });
   await audit(user.orgId, user.id, "settings.integrations", undefined, undefined, {
-    changed: ["vapiApiKey", "twilioAuthToken", "dograhApiKey"].filter((k) => (d as Record<string, string>)[k]),
+    changed: ["vapiApiKey", "twilioAuthToken", "dograhApiKey", "rayaApiKey"].filter((k) => (d as Record<string, string>)[k]),
   });
   revalidatePath("/app/settings");
   return ok("Integrations saved. Keys are stored encrypted.");
@@ -534,7 +541,7 @@ export async function rotateWebhookSecret() {
 export async function useProviderAgain(fd: FormData) {
   const user = await requirePlatformAdmin();
   const p = str(fd, "provider");
-  if (p !== "vapi" && p !== "dograh") return;
+  if (p !== "vapi" && p !== "dograh" && p !== "raya") return;
   await clearRest((await loadOrg(user.orgId))!, p);
   await audit(user.orgId, user.id, "provider.reset", "Provider", p);
   revalidatePath("/app/settings");

@@ -23,13 +23,14 @@ describe("provider failover", () => {
   it("uses providers in order, skipping resting or unconfigured ones", () => {
     const order = parseOrder("vapi,dograh");
     const ok = { configured: true, restingUntil: null };
-    expect(usableProviders(order, { vapi: ok, dograh: ok }, now)).toEqual(["vapi", "dograh"]);
+    const off = { configured: false, restingUntil: null };
+    expect(usableProviders(order, { vapi: ok, dograh: ok, raya: off }, now)).toEqual(["vapi", "dograh"]);
     // Vapi out of credits → Dograh takes over.
-    expect(usableProviders(order, { vapi: { configured: true, restingUntil: later }, dograh: ok }, now)).toEqual(["dograh"]);
+    expect(usableProviders(order, { vapi: { configured: true, restingUntil: later }, dograh: ok, raya: off }, now)).toEqual(["dograh"]);
     // Rest is over → Vapi is first again.
-    expect(usableProviders(order, { vapi: { configured: true, restingUntil: earlier }, dograh: ok }, now)).toEqual(["vapi", "dograh"]);
-    expect(usableProviders(order, { vapi: ok, dograh: { configured: false, restingUntil: null } }, now)).toEqual(["vapi"]);
-    expect(usableProviders(parseOrder("dograh,vapi"), { vapi: ok, dograh: ok }, now)).toEqual(["dograh", "vapi"]);
+    expect(usableProviders(order, { vapi: { configured: true, restingUntil: earlier }, dograh: ok, raya: off }, now)).toEqual(["vapi", "dograh"]);
+    expect(usableProviders(order, { vapi: ok, dograh: off, raya: off }, now)).toEqual(["vapi"]);
+    expect(usableProviders(parseOrder("dograh,vapi"), { vapi: ok, dograh: ok, raya: off }, now)).toEqual(["dograh", "vapi"]);
     expect(parseOrder("junk")).toEqual(["vapi", "dograh"]);
     expect(parseOrder("dograh,dograh")).toEqual(["dograh"]);
   });

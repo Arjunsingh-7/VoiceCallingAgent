@@ -85,6 +85,7 @@ const AgentInput = z.object({
   vapiPhoneNumbers: z.string().trim().max(400).regex(/^[A-Za-z0-9,\s-]*$/, "Vapi phone number ids: letters, numbers, dashes, commas"),
   vapiAssistantId: z.string().trim().max(80).regex(/^[A-Za-z0-9-]*$/, "Assistant id: letters, numbers and dashes only"),
   dograhAgentUuid: z.string().trim().max(80).regex(/^[A-Za-z0-9-]*$/, "Dograh agent UUID: letters, numbers and dashes only"),
+  rayaAgentId: z.string().trim().max(80).regex(/^[A-Za-z0-9-]*$/, "Raya agent ID: letters, numbers and dashes only"),
 });
 
 export async function saveAgentConfig(_p: ActionState, fd: FormData): Promise<ActionState> {
@@ -100,7 +101,7 @@ export async function saveAgentConfig(_p: ActionState, fd: FormData): Promise<Ac
     Object.assign(raw, {
       llmProvider: agent.llmProvider, llmModel: agent.llmModel, voiceModel: agent.voiceModel ?? "",
       twilioPhoneNumbers: agent.twilioPhoneNumbers ?? "", vapiPhoneNumbers: agent.vapiPhoneNumbers ?? "",
-      vapiAssistantId: agent.vapiAssistantId ?? "", dograhAgentUuid: agent.dograhAgentUuid ?? "",
+          vapiAssistantId: agent.vapiAssistantId ?? "", dograhAgentUuid: agent.dograhAgentUuid ?? "", rayaAgentId: agent.rayaAgentId ?? "",
     });
     const chosen = str(fd, "voice", 120);
     const curated = curatedVoice(chosen);
@@ -153,6 +154,7 @@ export async function saveAgentConfig(_p: ActionState, fd: FormData): Promise<Ac
       vapiPhoneNumbers: vapiNums.join(",") || null,
       vapiAssistantId: d.vapiAssistantId || null,
       dograhAgentUuid: d.dograhAgentUuid || null,
+      rayaAgentId: d.rayaAgentId || null,
     },
   });
   // The default agent's industry is the workspace's main industry (sign-up choice, website texts).

@@ -6,7 +6,7 @@ import { VAPI_VOICES, VOICE_PRESETS } from "./agent-config";
 
 /** Provider, carrier and model names that must not reach a customer's screen. */
 export const PROVIDER_WORDS =
-  /\b(vapi|twilio|dograh|daily\.co|vonage|telnyx|plivo|exotel|knowlarity|smartflo|openai|gpt[-\w.]*|chatgpt|anthropic|claude|gemini|google ai|groq|openrouter|deepseek|elevenlabs|eleven ?labs|11labs|cartesia|deepgram|sarvam|bulbul|azure)\b/i;
+  /\b(vapi|twilio|dograh|raya|getraya|daily\.co|vonage|telnyx|plivo|exotel|knowlarity|smartflo|openai|gpt[-\w.]*|chatgpt|anthropic|claude|gemini|google ai|groq|openrouter|deepseek|elevenlabs|eleven ?labs|11labs|cartesia|deepgram|sarvam|bulbul|azure)\b/i;
 
 export const mentionsProvider = (text: string | null | undefined) => Boolean(text && PROVIDER_WORDS.test(text));
 

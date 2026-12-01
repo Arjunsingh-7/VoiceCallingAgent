@@ -11,9 +11,11 @@ export async function providerSetup(org: Org, agent?: Agent): Promise<Record<Pro
   const a = agent ?? (await defaultAgent(org));
   const vapiMissing = [...(k.vapiApiKey ? [] : ["Vapi API key"]), ...(a.vapiAssistantId ? [] : ["assistant (Connect Vapi)"]), ...(a.vapiPhoneNumbers ? [] : ["phone number"])];
   const dograhMissing = [...(k.dograhApiKey ? [] : ["Dograh API key"]), ...(a.dograhAgentUuid ? [] : ["Dograh agent UUID"])];
+  const rayaMissing = [...(k.rayaApiKey ? [] : ["Raya API key"]), ...(a.rayaAgentId ? [] : ["Raya agent ID"])];
   return {
     vapi: { configured: vapiMissing.length === 0, missing: vapiMissing },
     dograh: { configured: dograhMissing.length === 0, missing: dograhMissing },
+    raya: { configured: rayaMissing.length === 0, missing: rayaMissing },
   };
 }
 

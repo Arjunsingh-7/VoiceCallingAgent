@@ -55,7 +55,7 @@ export async function agentById(org: Pick<Org, "db">, id: number | null | undefi
 /** Which agent a provider call belongs to: the assistant on the call, then the business number, then the default. */
 export async function resolveAgent(
   org: Pick<Org, "db" | "industry">,
-  hint: { agentId?: number | null; assistantId?: string | null; phoneNumberId?: string | null; businessNumber?: string | null; dograhAgentUuid?: string | null },
+  hint: { agentId?: number | null; assistantId?: string | null; phoneNumberId?: string | null; businessNumber?: string | null; dograhAgentUuid?: string | null; rayaAgentId?: string | null },
 ): Promise<Agent> {
   if (hint.agentId) {
     const a = await agentById(org, hint.agentId);
@@ -65,6 +65,7 @@ export async function resolveAgent(
   const pick =
     (hint.assistantId && agents.find((a) => a.vapiAssistantId === hint.assistantId)) ||
     (hint.dograhAgentUuid && agents.find((a) => a.dograhAgentUuid === hint.dograhAgentUuid)) ||
+    (hint.rayaAgentId && agents.find((a) => a.rayaAgentId === hint.rayaAgentId)) ||
     (hint.phoneNumberId && agents.find((a) => splitList(a.vapiPhoneNumbers).includes(hint.phoneNumberId!))) ||
     (hint.businessNumber && agents.find((a) => splitList(a.twilioPhoneNumbers).includes(hint.businessNumber!)));
   if (pick) return pick;

@@ -112,10 +112,24 @@ export default async function SettingsPage() {
                   <Field label="Dograh inbound URL"><input name="dograhInboundUrl" defaultValue={s.dograhInboundUrl} className="input font-mono text-[0.75rem]" /></Field>
                   <Field label="Telephony config id" hint="Optional"><input name="dograhTelephonyConfigId" inputMode="numeric" defaultValue={s.dograhTelephonyConfigId ?? ""} className="input" /></Field>
                   <Field label="From-number id" hint="Optional"><input name="dograhFromNumberId" inputMode="numeric" defaultValue={s.dograhFromNumberId ?? ""} className="input" /></Field>
+                </div>
+                <p className="eyebrow mb-3 mt-6 text-primary">Raya (India +91 voice platform, optional)</p>
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <Field label="Raya API key" hint={savedKey(keys.rayaApiKey, "Key")}><input name="rayaApiKey" type="password" autoComplete="off" className="input font-mono text-[0.8rem]" /></Field>
+                  <Field label="Raya base URL"><input name="rayaBaseUrl" defaultValue={s.rayaBaseUrl} className="input font-mono text-[0.8rem]" /></Field>
+                  <Field label="Default country code" hint="91 for India"><input name="rayaCountryCode" inputMode="numeric" defaultValue={s.rayaCountryCode} className="input font-mono text-[0.8rem]" /></Field>
+                </div>
+                <p className="eyebrow mb-3 mt-6 text-primary">Failover &amp; inbound</p>
+                <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="Provider order" hint="The next provider takes over when one fails">
                     <select name="providerOrder" defaultValue={s.providerOrder} className="input">
-                      <option value="vapi,dograh">Vapi → Dograh (backup)</option>
-                      <option value="dograh,vapi">Dograh → Vapi (backup)</option>
+                      <option value="vapi,dograh">Vapi → Dograh</option>
+                      <option value="vapi,dograh,raya">Vapi → Dograh → Raya</option>
+                      <option value="vapi,raya">Vapi → Raya</option>
+                      <option value="raya,vapi,dograh">Raya → Vapi → Dograh</option>
+                      <option value="raya,vapi">Raya → Vapi</option>
+                      <option value="dograh,vapi">Dograh → Vapi</option>
+                      <option value="raya">Raya only</option>
                       <option value="vapi">Vapi only</option>
                       <option value="dograh">Dograh only</option>
                     </select>
@@ -158,7 +172,7 @@ export default async function SettingsPage() {
             <Card>
               <CardHeader title="Your webhook URLs" sub="Unique to this workspace" icon={Link2} />
               <ul className="space-y-2 text-xs">
-                {[["Vapi server URL", `${hooks}/vapi`], ["Dograh webhook node", `${hooks}/dograh`], ["Dograh HTTP tools", `${hooks}/dograh/tools/<tool name>`], ["Twilio voice URL (router)", `${hooks}/twilio`]].map(([k, v]) => (
+                {[["Vapi server URL", `${hooks}/vapi`], ["Dograh webhook node", `${hooks}/dograh`], ["Dograh HTTP tools", `${hooks}/dograh/tools/<tool name>`], ["Raya webhook URL", `${hooks}/raya`], ["Twilio voice URL (router)", `${hooks}/twilio`]].map(([k, v]) => (
                   <li key={k}><p className="font-bold text-ink-2">{k}</p><p className="soft mt-1 break-all rounded-lg px-2.5 py-1.5 font-mono">{v}</p></li>
                 ))}
               </ul>

@@ -6,9 +6,9 @@
  * and the next provider takes the call. A request problem (e.g. a bad number) does not rest the provider.
  */
 
-export const PROVIDERS = ["vapi", "dograh"] as const;
+export const PROVIDERS = ["vapi", "dograh", "raya"] as const;
 export type ProviderId = (typeof PROVIDERS)[number];
-export const PROVIDER_LABEL: Record<ProviderId, string> = { vapi: "Vapi", dograh: "Dograh" };
+export const PROVIDER_LABEL: Record<ProviderId, string> = { vapi: "Vapi", dograh: "Dograh", raya: "Raya" };
 
 export type FailureKind = "credits" | "auth" | "rate" | "down" | "request";
 
