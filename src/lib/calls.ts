@@ -289,7 +289,7 @@ export async function runTool(org: Org, ref: CallRef | null, name: string, rawAr
       return JSON.stringify(out);
     }
     case "search_knowledge": {
-      const hits = (await searchKnowledge(org, d.question!, 3, agent.id)).filter((h) => h.confidence >= KNOWLEDGE_MIN_CONFIDENCE);
+      const hits = (await searchKnowledge(org, d.question!, 3, agent.id, agent.isDemo)).filter((h) => h.confidence >= KNOWLEDGE_MIN_CONFIDENCE);
       return JSON.stringify(
         hits.length
           ? {

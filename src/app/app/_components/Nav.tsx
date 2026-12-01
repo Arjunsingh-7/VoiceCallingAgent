@@ -90,6 +90,7 @@ export function Nav({ canManage, isAdmin, isPlatform = false, openTasks, liveCal
             { href: "/app/admin/pricing", label: "Pricing & Wallet", icon: IndianRupee },
             { href: "/app/admin/health", label: "Support & Health", icon: LifeBuoy },
             { href: "/app/admin/support", label: "Support tickets", icon: Inbox },
+            { href: "/app/admin/demo-bots", label: "Website demo bots", icon: Bot },
             { href: "/app/connections", label: "Provider Keys", icon: KeyRound },
           ],
         }]

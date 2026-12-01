@@ -1,6 +1,6 @@
 import { CalendarCheck, Languages, ShieldCheck } from "lucide-react";
 import { greeting } from "@/lib/demo-bot";
-import { DEMO_INDUSTRIES, DEMO_PROFILES } from "@/lib/demo-content";
+import { DEMO_BRANDS, DEMO_INDUSTRIES, DEMO_PROFILES } from "@/lib/demo-content";
 import { demoVoice } from "@/lib/demo-voice";
 import { industryOf } from "@/lib/industries";
 import { breadcrumb, pageMetadata } from "@/lib/seo";
@@ -26,6 +26,7 @@ export default async function DemoPage() {
       label: SHORT[id],
       agentName: industryOf(id).agentName,
       business: p.business,
+      brand: DEMO_BRANDS[id],
       gender: p.gender,
       greeting: greeting(id, "en"),
       greetingHi: greeting(id, "hi"),

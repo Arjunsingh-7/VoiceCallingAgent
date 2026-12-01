@@ -2,17 +2,28 @@ import type { NextConfig } from "next";
 
 const dev = process.env.NODE_ENV === "development";
 
-/** Content Security Policy. The browser test-call page also needs Vapi + Daily (the WebRTC layer Vapi uses). */
+/**
+ * Daily (the WebRTC layer Vapi uses) — from Daily's CSP guide. Its fallback domains (dailywebrtc.com/.net)
+ * must sit next to daily.co, or the failover is blocked. The microphone noise filter (Krisp, switched on by
+ * the Vapi SDK on every call) runs as a blob: worker / audio worklet with WebAssembly: without `blob:` and
+ * 'wasm-unsafe-eval' it fails and the agent never hears the caller (nor does the recording).
+ * 'wasm-unsafe-eval' only allows compiling WebAssembly, not JavaScript eval.
+ */
+const DAILY_HOSTS = "https://*.daily.co https://*.dailywebrtc.com https://*.dailywebrtc.net";
+const DAILY_SCRIPT = `${DAILY_HOSTS} blob: 'wasm-unsafe-eval'`;
+const DAILY_CONNECT = `https://api.vapi.ai wss://api.vapi.ai ${DAILY_HOSTS} https://*.pluot.blue wss://*.daily.co wss://*.dailywebrtc.com wss://*.dailywebrtc.net`;
+
+/** Content Security Policy. Voice pages (test call, voice studio, /demo) also need Vapi + Daily. */
 function csp(voice: boolean) {
   return [
     "default-src 'self'",
     // Next.js needs inline bootstrap scripts; dev mode also needs eval for hot reload.
-    `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}${voice ? " https://c.daily.co https://*.daily.co" : ""}`,
+    `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}${voice ? ` ${DAILY_SCRIPT}` : ""}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
     "media-src 'self' https: blob: data:", // call recordings and voice samples
-    `connect-src 'self'${dev ? " ws:" : ""}${voice ? " https://api.vapi.ai wss://api.vapi.ai https://*.daily.co wss://*.daily.co" : ""}`,
+    `connect-src 'self'${dev ? " ws:" : ""}${voice ? ` ${DAILY_CONNECT}` : ""}`,
     `worker-src 'self' blob:`,
     "frame-src 'none'",
     "object-src 'none'",

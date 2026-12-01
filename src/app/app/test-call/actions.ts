@@ -5,7 +5,7 @@ import {
   LANGUAGES, LLM_MODELS, VAPI_VOICES, VOICE_PRESETS, buildModel, buildSystemPrompt, buildTranscriber, buildTurnTaking, buildVoice, firstMessage,
   type AgentSettings,
 } from "@/lib/agent-config";
-import { agentById, agentSettings } from "@/lib/agents";
+import { agentById, agentSettings, demoBusinessName } from "@/lib/agents";
 import { audit } from "@/lib/audit";
 import { requireUser } from "@/lib/auth/guard";
 import { PlanRequiredError, requireEntitlement } from "@/lib/billing/entitlement";
@@ -77,14 +77,14 @@ async function draftAssistant(user: Guarded, agentId: number): Promise<BuildResu
   const s = await getSettings(user.orgId);
   const cfg = agentSettings(agent, s);
   const [knowledge, questionnaire] = await Promise.all([
-    knowledgeDigest({ id: user.orgId, db: user.db }, agent.id).catch(() => null),
+    knowledgeDigest({ id: user.orgId, db: user.db }, agent.id, 12_000, agent.isDemo).catch(() => null),
     questionnaireForAgent(user.db, agent.id),
   ]);
   const system = buildSystemPrompt(cfg, agent.industry, knowledge, questionnaire?.fields.length ? questionnairePrompt(questionnaire) : null);
   await audit(user.orgId, user.id, "test_call.draft", "Agent", agent.id);
   return {
     assistant: inline(cfg, agent.industry, system, firstMessage(cfg, agent.industry)),
-    variables: { businessName: s.businessName, agentName: agent.agentName, customerName: user.name.split(" ")[0], company: "", city: "", notes: "Browser draft test by staff." },
+    variables: { businessName: demoBusinessName(agent) ?? s.businessName, agentName: agent.agentName, customerName: user.name.split(" ")[0], company: "", city: "", notes: "Browser draft test by staff." },
   };
 }
 
@@ -178,7 +178,7 @@ export async function startTestCall(req: { agentId?: number; quick?: QuickInputV
     variables = built.variables ?? {};
   } else if (agent?.vapiAssistantId) {
     target = { assistantId: agent.vapiAssistantId };
-    variables = { businessName: s.businessName, agentName: agent.agentName, customerName: user.name.split(" ")[0], company: "", city: "", notes: "Browser test call by staff." };
+    variables = { businessName: demoBusinessName(agent) ?? s.businessName, agentName: agent.agentName, customerName: user.name.split(" ")[0], company: "", city: "", notes: "Browser test call by staff." };
   } else if (agent) {
     const built = await draftAssistant(user, agent.id);
     if (!built.assistant) return { error: built.error ?? "Could not prepare the agent." };

@@ -85,7 +85,8 @@ export default async function CallPage({ params }: { params: Promise<{ id: strin
           ) : <Empty>{live ? "The call is in progress…" : "No transcript for this call."}</Empty>}
         </Card>
         <div className="space-y-5">
-          {call.recordingUrl && (
+          {/* A Vapi call that was answered may get its recording link later: the player asks Vapi for it then. */}
+          {(call.recordingUrl || (call.provider === "vapi" && call.externalId && call.endedAt && (call.durationSec ?? 0) > 0)) && (
             <Card>
               <CardHeader title="Recording" sub={call.durationSec ? `${duration(call.durationSec)} · ${formatDateTime(call.startedAt, s.timezone)}` : undefined} icon={AudioLines}>
                 <span className="inline-flex items-center gap-1.5 rounded-md bg-failed/12 px-2 py-1 text-[0.68rem] font-bold tracking-wider text-failed ring-1 ring-failed/25">

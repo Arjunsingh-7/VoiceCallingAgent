@@ -37,7 +37,7 @@ describe("demo chat: input cleaning", () => {
 describe("demo chat: prompt", () => {
   it("grounds the persona on the business facts, in the visitor's language, white-label", () => {
     const en = demoSystemPrompt("real_estate", "en");
-    expect(en).toContain("Skyline Homes");
+    expect(en).toContain("Nestvara Homes");
     expect(en).toContain("78 lakh"); // a fact from the demo FAQ
     expect(en).toMatch(/ONLY the business facts/);
     expect(en).toMatch(/MultiVoice AI/);

@@ -5,6 +5,13 @@ import type { AgentSettings } from "./agent-config";
 import { INDUSTRY_IDS, industryOf, type IndustryId } from "./industries";
 import type { Org } from "./org";
 import type { AppSettings } from "./settings";
+import { DEMO_PROFILES, type DemoIndustry } from "./demo-content";
+
+/** The example brand a website demo agent speaks for (e.g. "Nestvara Homes"), or null for normal agents. */
+export function demoBusinessName(agent: Pick<Agent, "isDemo" | "industry">): string | null {
+  if (!agent.isDemo) return null;
+  return DEMO_PROFILES[agent.industry as DemoIndustry]?.business ?? null;
+}
 
 /**
  * Several voice agents per organization (for example a real-estate desk and a travel desk). Each agent has
@@ -73,7 +80,8 @@ export async function resolveAgent(
 /** What the prompt / voice builders need: the agent plus the organization's business details. */
 export function agentSettings(agent: Agent, s: Pick<AppSettings, "businessName" | "timezone" | "followUpHours">): AgentSettings {
   return {
-    businessName: s.businessName,
+    // A website demo agent speaks for its example brand, not for the platform owner's business.
+    businessName: demoBusinessName(agent) ?? s.businessName,
     agentName: agent.agentName,
     agentInstructions: agent.agentInstructions,
     language: agent.language,

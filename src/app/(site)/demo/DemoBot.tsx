@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Mic, MicOff, PhoneCall, PhoneOff, Send, Sparkles, Volume2, VolumeX } from "lucide-react";
 import type Vapi from "@vapi-ai/web";
-import { industryIcon } from "@/components/industry-icons";
+import Image from "next/image";
 import { cn } from "@/lib/util";
 
 export type DemoAgentInfo = {
@@ -11,6 +11,8 @@ export type DemoAgentInfo = {
   label: string;
   agentName: string;
   business: string;
+  /** The example business's brand (invented name, original logo). */
+  brand: { logo: string; tagline: string; color: string };
   gender: "f" | "m";
   greeting: string;
   greetingHi: string;
@@ -197,19 +199,17 @@ export function DemoBot({ agents, initial }: { agents: DemoAgentInfo[]; initial?
     }
   }
 
-  const Icon = industryIcon(agent.industry);
   const status = listening ? "Listening…" : thinking ? "Thinking…" : speaking ? `${agent.agentName} is speaking` : "Tap the mic or type";
 
   return (
     <div>
       <div role="tablist" aria-label="Choose an industry agent" className="scroll-thin -mx-4 flex gap-2 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 lg:grid-cols-6">
         {agents.map((a) => {
-          const I = industryIcon(a.industry);
           const on = a.industry === industry;
           return (
             <button key={a.industry} role="tab" aria-selected={on} type="button" onClick={() => setIndustry(a.industry)}
               className={cn("flex min-w-[9.5rem] shrink-0 items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors sm:min-w-0", on ? "border-primary bg-primary-soft ring-2 ring-primary/20" : "border-line bg-white/80 hover:border-ink/15")}>
-              <I size={18} className={on ? "text-primary" : "text-muted"} />
+              <Image src={a.brand.logo} alt="" width={30} height={30} unoptimized className={cn("h-[30px] w-[30px] shrink-0 rounded-lg", !on && "opacity-85")} />
               <span className="min-w-0">
                 <span className={cn("block truncate text-[0.82rem] font-bold", on ? "text-primary" : "text-ink-2")}>{a.label}</span>
                 <span className="block truncate text-[0.7rem] text-muted">{a.agentName} · {a.business}</span>
@@ -222,11 +222,19 @@ export function DemoBot({ agents, initial }: { agents: DemoAgentInfo[]; initial?
       <div className="mt-5 grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
         <div className="glass-blue relative overflow-hidden rounded-xl p-6 text-center">
           <div aria-hidden className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-white/15 blur-2xl" />
-          <p className="eyebrow text-white/80">{agent.business}</p>
+          <div className="relative flex items-center justify-center gap-2.5 text-left">
+            <Image src={agent.brand.logo} alt={`${agent.business} logo`} width={36} height={36} unoptimized className="h-9 w-9 shrink-0 rounded-[10px] shadow-md ring-1 ring-white/40" />
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-bold text-white">{agent.business}</span>
+              <span className="block truncate text-[0.7rem] text-white/80">{agent.brand.tagline}</span>
+            </span>
+          </div>
           <div className="relative mx-auto mt-5 grid h-36 w-36 place-items-center">
             <span className={cn("absolute inset-0 rounded-full bg-white/15 transition-transform duration-300", (listening || speaking) && "scale-110")} />
             <span className={cn("absolute inset-3 rounded-full bg-white/20", (listening || speaking) && "animate-ping")} />
-            <span className="relative grid h-24 w-24 place-items-center rounded-full bg-white text-primary shadow-xl"><Icon size={36} /></span>
+            <span className="relative grid h-24 w-24 place-items-center rounded-full bg-white shadow-xl">
+              <Image src={agent.brand.logo} alt="" width={56} height={56} unoptimized className="h-14 w-14 rounded-2xl" />
+            </span>
           </div>
           <p className="mt-4 text-xl font-bold">{agent.agentName}</p>
           <p className="text-sm text-white/85">{agent.label} agent</p>

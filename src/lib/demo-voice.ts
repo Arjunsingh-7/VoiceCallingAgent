@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "./db";
-import { DEMO_INDUSTRIES, type DemoIndustry } from "./demo-content";
+import { DEMO_INDUSTRIES, DEMO_PROFILES, type DemoIndustry } from "./demo-content";
 import { orgKeys } from "./org";
 import { getSettings } from "./settings";
 import { vapiApi } from "./vapi";
@@ -46,7 +46,12 @@ export async function startDemoCall(industry: string): Promise<{ id: string; web
   if (!key) return null;
   const call = await vapiApi<{ id?: string; webCallUrl?: string }>(key, "POST", "/call/web", {
     assistantId: agent.vapiAssistantId,
-    assistantOverrides: { maxDurationSeconds: 180, metadata: { orgId: found.org.id, demo: true } },
+    assistantOverrides: {
+      // The greeting says "thank you for calling {{businessName}}, this is {{agentName}}".
+      variableValues: { businessName: DEMO_PROFILES[industry as DemoIndustry]?.business ?? "", agentName: agent.agentName, customerName: "", company: "", city: "", notes: "Website demo visitor." },
+      maxDurationSeconds: 180,
+      metadata: { orgId: found.org.id, demo: true },
+    },
     roomDeleteOnUserLeaveEnabled: true,
   });
   return call.id && call.webCallUrl ? { id: call.id, webCallUrl: call.webCallUrl } : null;

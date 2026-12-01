@@ -57,7 +57,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
   const ind = industryOf(agent.industry);
   const questionnaire = await questionnaireForAgent(user.db, agent.id);
   const prompt = buildSystemPrompt(
-    agentSettings(agent, s), agent.industry, await knowledgeDigest({ id: org.id, db: org.db }, agent.id),
+    agentSettings(agent, s), agent.industry, await knowledgeDigest({ id: org.id, db: org.db }, agent.id, 12_000, agent.isDemo),
     questionnaire?.fields.length ? questionnairePrompt(questionnaire) : null,
   );
   const [setup, docs, calls] = await Promise.all([

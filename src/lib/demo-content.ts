@@ -26,7 +26,7 @@ export const DEMO_INDUSTRIES: DemoIndustry[] = ["real_estate", "travel", "health
 export const DEMO_PROFILES: Record<DemoIndustry, DemoProfile> = {
   real_estate: {
     industry: "real_estate",
-    business: "Skyline Homes",
+    business: "Nestvara Homes",
     gender: "f",
     bookingFields: [
       { key: "intent", ask: "Are you looking to buy, rent or sell?", askHi: "आप property खरीदना, किराए पर लेना या बेचना चाहते हैं?", label: "Buy / rent / sell" },
@@ -35,25 +35,25 @@ export const DEMO_PROFILES: Record<DemoIndustry, DemoProfile> = {
       TIME,
     ],
     suggestions: ["Which projects do you have?", "Is a home loan available?", "Book a site visit", "2 BHK ki price kitni hai?"],
-    faq: `# Skyline Homes FAQ
+    faq: `# Nestvara Homes FAQ
 
 ## Which projects do you have right now?
-We have three projects: Skyline Greens in Whitefield, Bengaluru (2 and 3 BHK flats), Skyline Heights in Wakad, Pune (1, 2 and 3 BHK) and Skyline Villas in Sarjapur (4 BHK villas).
+We have three projects: Nestvara Greens in Whitefield, Bengaluru (2 and 3 BHK flats), Nestvara Heights in Wakad, Pune (1, 2 and 3 BHK) and Nestvara Villas in Sarjapur (4 BHK villas).
 
 ## What is the price of a 2 BHK flat?
-A 2 BHK at Skyline Greens starts at 78 lakh rupees and at Skyline Heights at 64 lakh rupees, including car parking.
+A 2 BHK at Nestvara Greens starts at 78 lakh rupees and at Nestvara Heights at 64 lakh rupees, including car parking.
 
 ## What is the price of a 3 BHK flat?
-A 3 BHK starts at 1.12 crore rupees at Skyline Greens and 89 lakh rupees at Skyline Heights.
+A 3 BHK starts at 1.12 crore rupees at Nestvara Greens and 89 lakh rupees at Nestvara Heights.
 
 ## What are the villa prices?
-The 4 BHK villas at Skyline Villas start at 2.4 crore rupees on a 2,400 square foot plot.
+The 4 BHK villas at Nestvara Villas start at 2.4 crore rupees on a 2,400 square foot plot.
 
 ## Is a home loan available?
 Yes. All projects are approved by SBI, HDFC, ICICI and Axis Bank, and our team helps with the loan paperwork for free.
 
 ## When is possession?
-Skyline Heights is ready to move in. Skyline Greens has possession in March 2027 and Skyline Villas in December 2027.
+Nestvara Heights is ready to move in. Nestvara Greens has possession in March 2027 and Nestvara Villas in December 2027.
 
 ## What amenities are there?
 Every project has a clubhouse, swimming pool, gym, children's play area, 24 by 7 security and power backup.
@@ -69,7 +69,7 @@ The booking amount is 2 lakh rupees, fully adjustable in the price. You need PAN
   },
   travel: {
     industry: "travel",
-    business: "Wanderlust Holidays",
+    business: "Yatrava Holidays",
     gender: "m",
     bookingFields: [
       { key: "destination", ask: "Where would you like to go?", askHi: "आप कहाँ घूमने जाना चाहते हैं?", label: "Destination" },
@@ -78,7 +78,7 @@ The booking amount is 2 lakh rupees, fully adjustable in the price. You need PAN
       TIME,
     ],
     suggestions: ["What does the Goa package include?", "Do you do visas?", "Book a consultation", "Dubai trip kitne ka hai?"],
-    faq: `# Wanderlust Holidays FAQ
+    faq: `# Yatrava Holidays FAQ
 
 ## What does the Goa package cost?
 Our 4 nights, 5 days Goa package starts at 18,500 rupees per person with a 4-star resort, breakfast, airport transfers and a North Goa tour.
@@ -106,7 +106,7 @@ Pay 25 percent to confirm and the rest 15 days before travel, by UPI, card, net 
   },
   healthcare: {
     industry: "healthcare",
-    business: "CityCare Clinic",
+    business: "Medivana Clinic",
     gender: "f",
     bookingFields: [
       { key: "patient_name", ask: "May I have the patient's full name?", askHi: "मरीज़ का पूरा नाम बताइए।", label: "Patient" },
@@ -115,10 +115,10 @@ Pay 25 percent to confirm and the rest 15 days before travel, by UPI, card, net 
       TIME,
     ],
     suggestions: ["What are the clinic timings?", "Which doctors are available?", "Book an appointment", "Consultation fee kitni hai?"],
-    faq: `# CityCare Clinic FAQ
+    faq: `# Medivana Clinic FAQ
 
 ## What are the clinic timings?
-CityCare Clinic is open Monday to Saturday from 9 am to 8 pm and on Sunday from 10 am to 1 pm.
+Medivana Clinic is open Monday to Saturday from 9 am to 8 pm and on Sunday from 10 am to 1 pm.
 
 ## Which doctors are available?
 We have Dr. Anjali Rao, general physician, Dr. Vikram Sethi, paediatrician, Dr. Neha Kapoor, dermatologist, and Dr. Arjun Mehta, dentist.
@@ -140,7 +140,7 @@ Tell me your name and the new day and time you prefer, and I will move the appoi
   },
   household: {
     industry: "household",
-    business: "HomeFix Services",
+    business: "Gharsathi Home Services",
     gender: "f",
     bookingFields: [
       { key: "service", ask: "Which service do you need: cleaning, AC repair, plumbing, electrical or pest control?", askHi: "आपको कौन सी service चाहिए: cleaning, AC repair, plumbing, electrical या pest control?", label: "Service" },
@@ -148,7 +148,7 @@ Tell me your name and the new day and time you prefer, and I will move the appoi
       TIME,
     ],
     suggestions: ["How much is full home cleaning?", "AC service charges?", "Book a plumber", "Pest control kab ho sakta hai?"],
-    faq: `# HomeFix Services FAQ
+    faq: `# Gharsathi Home Services FAQ
 
 ## How much is a full home deep cleaning?
 Deep cleaning starts at 3,499 rupees for a 1 BHK, 4,999 rupees for a 2 BHK and 6,499 rupees for a 3 BHK, done in one day by a team of three.
@@ -166,14 +166,14 @@ Yes. General pest control is 1,199 rupees for a 2 BHK, and termite treatment sta
 We serve all of Bengaluru, Pune and Hyderabad, and most areas get a technician the same day.
 
 ## Are your professionals verified?
-Every professional is background-verified, trained and insured, and wears a HomeFix uniform and ID card.
+Every professional is background-verified, trained and insured, and wears a Gharsathi uniform and ID card.
 
 ## What if I am not happy with the service?
 Tell us within 48 hours and we redo the job for free, or refund you if we cannot fix it.`,
   },
   field_services: {
     industry: "field_services",
-    business: "ProServe Technicians",
+    business: "Fixora Technicians",
     gender: "m",
     bookingFields: [
       { key: "equipment", ask: "Which equipment needs service: solar, inverter, CCTV, lift or something else?", askHi: "किस machine की service चाहिए: solar, inverter, CCTV, lift या कुछ और?", label: "Equipment" },
@@ -182,7 +182,7 @@ Tell us within 48 hours and we redo the job for free, or refund you if we cannot
       TIME,
     ],
     suggestions: ["Do you have an annual maintenance plan?", "How fast can a technician come?", "Book a service visit", "Inverter kharab hai, kab aa sakte ho?"],
-    faq: `# ProServe Technicians FAQ
+    faq: `# Fixora Technicians FAQ
 
 ## What do you service?
 We install and service solar panels, inverters and batteries, CCTV cameras, water purifiers, lifts and diesel generators for homes, shops and offices.
@@ -204,7 +204,7 @@ Yes. Solar panel cleaning is 25 rupees per panel, minimum 10 panels, and we send
   },
   marketing: {
     industry: "marketing",
-    business: "GrowthLab Agency",
+    business: "Brandkite Digital",
     gender: "f",
     bookingFields: [
       { key: "company", ask: "What is your business, and which city are you in?", askHi: "आपका business क्या है और आप किस शहर में हैं?", label: "Business" },
@@ -213,7 +213,7 @@ Yes. Solar panel cleaning is 25 rupees per panel, minimum 10 panels, and we send
       TIME,
     ],
     suggestions: ["What services do you offer?", "How much do Google Ads cost?", "Book a strategy call", "Instagram marketing ka package?"],
-    faq: `# GrowthLab Agency FAQ
+    faq: `# Brandkite Digital FAQ
 
 ## What services do you offer?
 We run Google and Meta ads, SEO, social media management, websites and landing pages, and WhatsApp marketing for small and mid-size businesses.
@@ -238,7 +238,7 @@ We have grown clinics, real-estate firms, coaching institutes, restaurants and o
   },
   education: {
     industry: "education",
-    business: "BrightPath Academy",
+    business: "Vidyora Academy",
     gender: "f",
     bookingFields: [
       { key: "course", ask: "Which course or exam are you interested in?", askHi: "आप कौन सा course या exam करना चाहते हैं?", label: "Course" },
@@ -247,7 +247,7 @@ We have grown clinics, real-estate firms, coaching institutes, restaurants and o
       TIME,
     ],
     suggestions: ["Which courses do you offer?", "What are the fees for JEE?", "Book a demo class", "Weekend batch hai kya?"],
-    faq: `# BrightPath Academy FAQ
+    faq: `# Vidyora Academy FAQ
 
 ## Which courses do you offer?
 We offer JEE and NEET coaching for classes 11 and 12, spoken English, and a full-stack web development course for beginners.
@@ -273,4 +273,17 @@ Yes, demo classes are free every Saturday. I can book one for you now.
 ## Do you offer scholarships?
 Yes, up to 30 percent scholarship based on our free entrance test held every month.`,
   },
+};
+
+/** Brand of each example business: invented names, original logos (public/brands/<industry>.svg). */
+export type DemoBrand = { tagline: string; color: string; logo: string };
+
+export const DEMO_BRANDS: Record<DemoIndustry, DemoBrand> = {
+  real_estate: { tagline: "Homes that grow with you", color: "#0F766E", logo: "/brands/real_estate.svg" },
+  travel: { tagline: "Trips planned like a friend would", color: "#0369A1", logo: "/brands/travel.svg" },
+  healthcare: { tagline: "Care, close to home", color: "#BE123C", logo: "/brands/healthcare.svg" },
+  household: { tagline: "Your home's helping hand", color: "#B45309", logo: "/brands/household.svg" },
+  field_services: { tagline: "Fixed right, first visit", color: "#4338CA", logo: "/brands/field_services.svg" },
+  marketing: { tagline: "Marketing that lifts your brand", color: "#A21CAF", logo: "/brands/marketing.svg" },
+  education: { tagline: "Learning with direction", color: "#1E3A8A", logo: "/brands/education.svg" },
 };

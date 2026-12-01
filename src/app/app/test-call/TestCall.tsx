@@ -39,6 +39,46 @@ export function TestCall({
   const callId = useRef<string | null>(null);
   const saved = useRef(new Set<string>());
   const [saving, setSaving] = useState<Saving>({ state: "none" });
+  // The caller's own microphone, as it reaches the call (after the browser's noise filter).
+  const [micLevel, setMicLevel] = useState(0);
+  const [micHint, setMicHint] = useState("");
+  const micPeak = useRef(0);
+  const mutedRef = useRef(false);
+  const micTimers = useRef<number[]>([]);
+  const clearMicTimers = () => { micTimers.current.forEach((t) => window.clearTimeout(t)); micTimers.current = []; };
+
+  /**
+   * Shows a live "your microphone" meter and repairs the usual cause of "the agent does not hear me": the
+   * browser noise filter (Krisp) that the Vapi SDK switches on can fail on some machines and send silence.
+   * If nothing at all reaches the call in the first 10 seconds, the filter is switched off (Vapi still
+   * removes background noise on its side) and, if it is still silent, the page says what to check.
+   */
+  function watchMic() {
+    const call = vapi.current?.getDailyCallObject();
+    if (!call) return;
+    micPeak.current = 0;
+    call.on("local-audio-level", (e) => {
+      const l = Number(e?.audioLevel) || 0;
+      if (l > micPeak.current) micPeak.current = l;
+      if (l > 0.01) setMicHint("");
+      setMicLevel(l);
+    });
+    call.startLocalAudioLevelObserver(150).catch(() => undefined);
+    micTimers.current.push(window.setTimeout(async () => {
+      if (micPeak.current > 0.01 || mutedRef.current) return;
+      try {
+        await call.updateInputSettings({ audio: { processor: { type: "none" } } });
+        call.setLocalAudio(true);
+      } catch {
+        /* the call may already have ended */
+      }
+      micTimers.current.push(window.setTimeout(() => {
+        if (micPeak.current <= 0.01 && !mutedRef.current) {
+          setMicHint("We can't hear your microphone. Check that the right microphone is selected (lock icon in the address bar → Microphone, or your system sound settings), that it is not muted, then end and start the call again.");
+        }
+      }, 6000));
+    }, 10000));
+  }
 
   /** Read the finished call back from Vapi until the transcript and recording are stored (about 30 s at most). */
   async function persist() {
@@ -60,7 +100,7 @@ export function TestCall({
     setSaving(last);
   }
 
-  useEffect(() => () => void vapi.current?.stop(), []);
+  useEffect(() => () => { clearMicTimers(); void vapi.current?.stop(); }, []);
   useEffect(() => {
     if (state !== "live") return;
     const id = window.setInterval(() => setSeconds((s) => s + 1), 1000);
@@ -75,6 +115,10 @@ export function TestCall({
     setLines([]);
     setSeconds(0);
     setMuted(false);
+    mutedRef.current = false;
+    setMicHint("");
+    setMicLevel(0);
+    clearMicTimers();
     setSaving({ state: "none" });
     callId.current = null;
     try {
@@ -99,7 +143,7 @@ export function TestCall({
         // The call is created on the server: the browser holds no key, it only joins the room.
         const v = new VapiClient("server-created-call", undefined, { avoidEval: true });
         v.on("call-start", () => setState("live"));
-        v.on("call-end", () => { setState("ended"); setSpeaking(false); setLevel(0); void persist(); });
+        v.on("call-end", () => { clearMicTimers(); setState("ended"); setSpeaking(false); setLevel(0); setMicLevel(0); void persist(); });
         v.on("speech-start", () => setSpeaking(true));
         v.on("speech-end", () => setSpeaking(false));
         v.on("volume-level", (l: number) => setLevel(l));
@@ -123,6 +167,7 @@ export function TestCall({
       }
       callId.current = made.id ?? null;
       await vapi.current.reconnect({ webCallUrl: made.webCallUrl, id: made.id });
+      watchMic();
       setState((st) => (st === "connecting" ? "live" : st));
     } catch (e) {
       console.warn("[test call]", e);
@@ -150,10 +195,19 @@ export function TestCall({
         </div>
         <p className="mt-5 text-base font-semibold text-ink" role="status">{label}</p>
         <p className="digits mt-1 text-sm text-muted">{live || state === "ended" ? mm : "—"}</p>
+        {live && (
+          <div className="mx-auto mt-3 flex max-w-[220px] items-center gap-2 text-left" aria-label="Your microphone level">
+            {muted ? <MicOff size={14} className="shrink-0 text-muted" /> : <Mic size={14} className="shrink-0 text-muted" />}
+            <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-line">
+              <span className="block h-full rounded-full bg-primary transition-[width] duration-150" style={{ width: `${muted ? 0 : Math.min(100, Math.round(Math.sqrt(micLevel) * 160))}%` }} />
+            </span>
+            <span className="shrink-0 text-[0.68rem] text-muted">{muted ? "Muted" : "Your mic"}</span>
+          </div>
+        )}
         <div className="mt-5 flex justify-center gap-2">
           {live || busy ? (
             <>
-              <button type="button" onClick={() => { const m = !muted; vapi.current?.setMuted(m); setMuted(m); }} className="btn btn-ghost w-11 p-0" aria-label={muted ? "Unmute" : "Mute"} disabled={!live}>
+              <button type="button" onClick={() => { const m = !muted; vapi.current?.setMuted(m); setMuted(m); mutedRef.current = m; }} className="btn btn-ghost w-11 p-0" aria-label={muted ? "Unmute" : "Mute"} disabled={!live}>
                 {muted ? <MicOff size={18} /> : <Mic size={18} />}
               </button>
               <button type="button" onClick={() => void vapi.current?.stop()} className="btn btn-danger" disabled={state === "preparing"}><PhoneOff size={16} /> End</button>
@@ -162,13 +216,14 @@ export function TestCall({
             <button type="button" onClick={start} className="btn"><Mic size={16} /> {state === "ended" ? "Call again" : "Start live test"}</button>
           )}
         </div>
+        {micHint && live && <p role="alert" className="mt-4 rounded-lg border border-failed/30 bg-failed/10 px-3 py-2 text-left text-sm text-failed">{micHint}</p>}
         {error && <p role="alert" className="mt-4 rounded-lg border border-failed/30 bg-failed/10 px-3 py-2 text-left text-sm text-failed">{error}</p>}
         {saving.state !== "none" && (
           <p role="status" className="mt-4 rounded-lg border border-line bg-card px-3 py-2 text-left text-sm text-ink-2">
             {saving.state === "saving" && <span className="inline-flex items-center gap-2"><Loader2 size={14} className="animate-spin" /> Saving the call and recording…</span>}
             {saving.state === "saved" && (
               <>
-                {saving.recording ? "Saved with the recording." : "Saved. The recording was not available from Vapi (is recording switched on for this assistant?)."}{" "}
+                {saving.recording ? "Saved with the recording." : "Saved. The recording is still being prepared by the voice service: open the call in a minute and it will appear."}{" "}
                 {saving.callId && <Link href={`/app/calls/${saving.callId}`} className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">Open the call <ArrowRight size={13} /></Link>}
               </>
             )}

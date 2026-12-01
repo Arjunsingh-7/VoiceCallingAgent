@@ -3,6 +3,7 @@ import { z } from "zod";
 import { chatProviders, chatWithFallback, type ChatKeys } from "@/lib/ai/chat";
 import { cleanHistory, demoReply, demoSystemPrompt, sanitizeReply } from "@/lib/demo-bot";
 import { DEMO_INDUSTRIES, type DemoIndustry } from "@/lib/demo-content";
+import { demoKnowledge } from "@/lib/demo-agents";
 import { loadOrg, orgKeys, platformOrgId } from "@/lib/org";
 import { hit, requestIp } from "@/lib/rate-limit";
 import { getSettings } from "@/lib/settings";
@@ -66,7 +67,7 @@ export async function POST(req: NextRequest) {
   const budget = hit(`demo-ai:${ip}`, 150, 24 * 60 * 60_000);
   const providers = budget.ok ? chatProviders(await platformChatKeys()) : [];
   const answer = providers.length
-    ? await chatWithFallback(providers, { system: demoSystemPrompt(industry, rule.lang), messages: history, maxTokens: 220, temperature: 0.5, deadlineMs: 9500 })
+    ? await chatWithFallback(providers, { system: demoSystemPrompt(industry, rule.lang, await demoKnowledge(industry)), messages: history, maxTokens: 220, temperature: 0.5, deadlineMs: 9500 })
     : null;
   const reply = answer ? sanitizeReply(answer.text) : "";
   if (!reply) return NextResponse.json({ ...rule, ai: false, ms: Date.now() - t });

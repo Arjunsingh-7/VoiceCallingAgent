@@ -39,14 +39,21 @@ export function invalidateKnowledge(orgId: number) {
   for (const k of caches.keys()) if (k.startsWith(`${orgId}:`)) caches.delete(k);
 }
 
-/** Documents one agent may use: shared ones (no agent) and its own. No agent given: shared ones only. */
-export const docsFor = (agentId?: number | null) => ({ status: "ACTIVE" as const, OR: [{ agentId: null }, ...(agentId ? [{ agentId }] : [])] });
+/**
+ * Documents one agent may use: shared ones (no agent) and its own. No agent given: shared ones only.
+ * `ownOnly` (website demo agents): only the agent's own documents, so an example business never reads the
+ * platform owner's shared documents.
+ */
+export const docsFor = (agentId?: number | null, ownOnly = false) =>
+  ownOnly && agentId
+    ? { status: "ACTIVE" as const, agentId }
+    : { status: "ACTIVE" as const, OR: [{ agentId: null }, ...(agentId ? [{ agentId }] : [])] };
 
-async function index(org: KnowledgeOrg, agentId?: number | null) {
-  const cacheKey = `${org.id}:${agentId ?? 0}`;
+async function index(org: KnowledgeOrg, agentId?: number | null, ownOnly = false) {
+  const cacheKey = `${org.id}:${agentId ?? 0}${ownOnly ? ":own" : ""}`;
   const cached = caches.get(cacheKey);
   if (cached && Date.now() - cached.checkedAt < CHECK_EVERY) return cached.index;
-  const where = docsFor(agentId);
+  const where = docsFor(agentId, ownOnly);
   // Fingerprint of the active knowledge: number of passages + newest passage id + active document ids.
   const [agg, docs] = await Promise.all([
     org.db.knowledgeChunk.aggregate({ where: { document: where }, _count: true, _max: { id: true } }),
@@ -105,8 +112,8 @@ export function withContext(items: { doc: number; topic: string | null; text: st
   return text;
 }
 
-export async function searchKnowledge(org: KnowledgeOrg, question: string, limit = 3, agentId?: number | null): Promise<KnowledgeHit[]> {
-  const idx = await index(org, agentId);
+export async function searchKnowledge(org: KnowledgeOrg, question: string, limit = 3, agentId?: number | null, ownOnly = false): Promise<KnowledgeHit[]> {
+  const idx = await index(org, agentId, ownOnly);
   return idx.bm25.search(question, limit).map((h) => ({
     title: h.item.title,
     heading: h.item.topic ?? null,
@@ -121,8 +128,8 @@ export async function searchKnowledge(org: KnowledgeOrg, question: string, limit
  * its own) are at most `maxChars` of text, they are returned as "## Title" / "### Section" blocks; otherwise
  * null (the agent then uses search_knowledge only). Reading everything lets the AI answer reworded questions.
  */
-export async function knowledgeDigest(org: KnowledgeOrg, agentId?: number | null, maxChars = 12_000): Promise<string | null> {
-  const where = docsFor(agentId);
+export async function knowledgeDigest(org: KnowledgeOrg, agentId?: number | null, maxChars = 12_000, ownOnly = false): Promise<string | null> {
+  const where = docsFor(agentId, ownOnly);
   const agg = await org.db.knowledgeDocument.aggregate({ where, _sum: { chars: true }, _count: true });
   if (!agg._count) return null;
   // Cheap guard before loading passages (chars = extracted text length at upload).

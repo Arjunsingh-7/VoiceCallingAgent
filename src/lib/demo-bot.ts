@@ -242,7 +242,8 @@ export function cleanHistory(raw: unknown): ChatTurn[] | null {
  * System prompt for the website demo agent: persona, the demo business's facts (the only source of truth),
  * short spoken replies in the visitor's language, the booking questions, and white-label rules.
  */
-export function demoSystemPrompt(industry: DemoIndustry, lang: DemoLang): string {
+/** `facts`: the demo agent's trained knowledge from the database (else the built-in FAQ). */
+export function demoSystemPrompt(industry: DemoIndustry, lang: DemoLang, facts?: string | null): string {
   const p = DEMO_PROFILES[industry];
   const ind = industryOf(industry);
   const name = ind.agentName;
@@ -267,7 +268,7 @@ export function demoSystemPrompt(industry: DemoIndustry, lang: DemoLang): string
     `Your opening line was: "${greeting(industry, lang)}"`,
     "",
     `Business facts for ${p.business}:`,
-    p.faq.trim(),
+    (facts?.trim() || p.faq.trim()),
   ].join("\n");
 }
 

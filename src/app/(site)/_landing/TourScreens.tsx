@@ -79,7 +79,7 @@ export function DashboardScreen() {
 /* 2 — Live calls */
 const LINES: [string, string][] = [
   ["Caller", "Hi, do you have 2 BHK flats near the metro?"],
-  ["Riya (AI)", "Yes! Skyline Heights has 2 BHKs from ₹62 lakh, 400 m from the metro."],
+  ["Riya (AI)", "Yes! Nestvara Heights has 2 BHKs from ₹62 lakh, 400 m from the metro."],
   ["Caller", "Can I visit the site on Saturday?"],
   ["Riya (AI)", "Done — Saturday at 11 am is booked. I'm texting you the details now."],
 ];

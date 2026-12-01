@@ -141,14 +141,14 @@ async function upsertAssistant(
   server: Record<string, unknown>, assistants: Assistant[], voiceCtx: VoiceContext,
 ) {
   const cfg = agentSettings(a, s);
-  const knowledge = await knowledgeDigest({ id: org.id, db: org.db }, a.id).catch(() => null);
+  const knowledge = await knowledgeDigest({ id: org.id, db: org.db }, a.id, 12_000, a.isDemo).catch(() => null);
   // Conversation Intelligence: the agent's questions, recorded live with record_answer.
   const questionnaire = a.questionnaireId ? await loadQuestionnaire(org.db, a.questionnaireId) : null;
   const questions = questionnaire?.fields.length ? questionnairePrompt(questionnaire) : null;
   const inlineTools: Record<string, unknown>[] = [{ type: "endCall" }];
   const destinations = a.isDemo ? [] : transferDestinations(parseTransferTargets(a.transferTargets), a.transferNumber);
   if (destinations.length) inlineTools.push({ type: "transferCall", destinations });
-  const name = `${s.businessName} · ${a.agentName}`.slice(0, 40);
+  const name = `${cfg.businessName} · ${a.agentName}`.slice(0, 40);
   const body = {
     name,
     firstMessageMode: "assistant-speaks-first",
