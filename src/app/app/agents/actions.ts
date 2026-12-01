@@ -16,7 +16,7 @@ import { INDUSTRY_IDS, industryOf } from "@/lib/industries";
 import { ingestText } from "@/lib/knowledge/search";
 import { loadOrg } from "@/lib/org";
 import { ADMINS, MANAGERS } from "@/lib/roles";
-import { syncVoicePlatforms } from "@/lib/raya-sync";
+import { syncVapi } from "@/lib/vapi-sync";
 import { isPlatformAdmin } from "@/lib/auth/platform";
 import { curatedVoice, customerMessage, customerSyncLog } from "@/lib/white-label";
 import type { ActionState, SyncState } from "../actions";
@@ -85,7 +85,6 @@ const AgentInput = z.object({
   vapiPhoneNumbers: z.string().trim().max(400).regex(/^[A-Za-z0-9,\s-]*$/, "Vapi phone number ids: letters, numbers, dashes, commas"),
   vapiAssistantId: z.string().trim().max(80).regex(/^[A-Za-z0-9-]*$/, "Assistant id: letters, numbers and dashes only"),
   dograhAgentUuid: z.string().trim().max(80).regex(/^[A-Za-z0-9-]*$/, "Dograh agent UUID: letters, numbers and dashes only"),
-  rayaAgentId: z.string().trim().max(80).regex(/^[A-Za-z0-9-]*$/, "Raya agent ID: letters, numbers and dashes only"),
 });
 
 export async function saveAgentConfig(_p: ActionState, fd: FormData): Promise<ActionState> {
@@ -101,7 +100,7 @@ export async function saveAgentConfig(_p: ActionState, fd: FormData): Promise<Ac
     Object.assign(raw, {
       llmProvider: agent.llmProvider, llmModel: agent.llmModel, voiceModel: agent.voiceModel ?? "",
       twilioPhoneNumbers: agent.twilioPhoneNumbers ?? "", vapiPhoneNumbers: agent.vapiPhoneNumbers ?? "",
-          vapiAssistantId: agent.vapiAssistantId ?? "", dograhAgentUuid: agent.dograhAgentUuid ?? "", rayaAgentId: agent.rayaAgentId ?? "",
+      vapiAssistantId: agent.vapiAssistantId ?? "", dograhAgentUuid: agent.dograhAgentUuid ?? "",
     });
     const chosen = str(fd, "voice", 120);
     const curated = curatedVoice(chosen);
@@ -154,7 +153,6 @@ export async function saveAgentConfig(_p: ActionState, fd: FormData): Promise<Ac
       vapiPhoneNumbers: vapiNums.join(",") || null,
       vapiAssistantId: d.vapiAssistantId || null,
       dograhAgentUuid: d.dograhAgentUuid || null,
-      rayaAgentId: d.rayaAgentId || null,
     },
   });
   // The default agent's industry is the workspace's main industry (sign-up choice, website texts).
@@ -231,7 +229,7 @@ export async function connectAgent(_p: SyncState, fd: FormData): Promise<SyncSta
   const id = idOf(fd);
   try {
     await requireEntitlement(user.orgId);
-    const log = await syncVoicePlatforms((await loadOrg(user.orgId))!, id);
+    const log = await syncVapi((await loadOrg(user.orgId))!, id);
     await audit(user.orgId, user.id, "vapi.sync", "Agent", id);
     revalidateAgents(id);
     if (!(await isPlatformAdmin(user))) return { ok: "Activated.", log: customerSyncLog(log), at: Date.now() };

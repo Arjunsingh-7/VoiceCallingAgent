@@ -99,7 +99,7 @@ export default async function CallsPage({ searchParams }: { searchParams: Promis
                       </td>
                       <td><Badge tone={DIRECTION_TONE[c.direction] ?? "grey"}>{DIRECTION[c.direction]}</Badge></td>
                       {agents.length > 1 && <td className="max-w-40 truncate text-sm font-semibold text-ink-2">{c.agent?.name ?? "—"}</td>}
-                      {platform && <td><Badge tone={c.provider === "dograh" ? "violet" : c.provider === "raya" ? "green" : "sky"}>{c.provider === "dograh" ? "Dograh" : c.provider === "raya" ? "Raya" : "Vapi"}</Badge></td>}
+                      {platform && <td><Badge tone={c.provider === "dograh" ? "violet" : "sky"}>{c.provider === "dograh" ? "Dograh" : "Vapi"}</Badge></td>}
                       <td className="whitespace-nowrap text-sm">{formatDateTime(c.startedAt, s.timezone)}</td>
                       <td className="digits text-sm">{duration(c.durationSec)}</td>
                       <td><OutcomeBadge outcome={c.outcome} status={c.status} /></td>

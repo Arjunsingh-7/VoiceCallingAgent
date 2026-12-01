@@ -173,7 +173,6 @@ model Agent {
   /// Twilio numbers (+E.164) to import for this agent.
   twilioPhoneNumbers String?            @db.VarChar(400)
   dograhAgentUuid   String?             @db.VarChar(80)
-  rayaAgentId       String?             @db.VarChar(80)
   /// The questions this agent asks and records (Conversation Intelligence).
   questionnaireId   String?             @db.Uuid
   questionnaire     Questionnaire?      @relation(fields: [questionnaireId], references: [id], onDelete: SetNull)
@@ -291,9 +290,9 @@ model Call {
   contact        Contact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
   agentId        Int?
   agent          Agent?        @relation(fields: [agentId], references: [id], onDelete: SetNull)
-  /// Which voice provider handled the call: vapi | dograh | raya.
+  /// Which voice provider handled the call: vapi | dograh.
   provider       String        @default("vapi") @db.VarChar(12)
-  /// The provider's call id (Vapi call id, "dograh:<run id>", or "raya:<call id>") — matches webhooks to this row.
+  /// The provider's call id (Vapi call id, or "dograh:<run id>") — matches webhooks to this row.
   externalId     String?       @unique @map("vapiCallId") @db.VarChar(80)
   fromNumber     String?       @db.VarChar(20)
   toNumber       String?       @db.VarChar(20)
@@ -445,7 +444,7 @@ model Settings {
   /// Promise in follow-ups: "our team will get back within … hours".
   followUpHours    Int          @default(24)
 
-  /// Voice providers, tried in this order (comma list of vapi, dograh, raya). The next one takes over when one fails.
+  /// Voice providers, tried in this order (comma list of vapi, dograh). The next one takes over when one fails.
   providerOrder    String       @default("vapi,dograh") @db.VarChar(40)
   /// Twilio → this app → the first healthy provider for inbound calls.
   inboundRouter    Boolean      @default(true)
@@ -455,14 +454,11 @@ model Settings {
   dograhInboundUrl String       @default("https://api.dograh.com/api/v1/telephony/inbound/run") @db.VarChar(300)
   dograhTelephonyConfigId Int?
   dograhFromNumberId      Int?
-  rayaBaseUrl      String       @default("https://v1.getraya.app/api") @db.VarChar(200)
-  rayaCountryCode  String       @default("91") @db.VarChar(6)
 
   /// Provider keys and the webhook secret, AES-256-GCM encrypted with the server's ENCRYPTION_KEY.
   vapiApiKeyEnc      String?    @db.Text
   vapiPublicKey      String?    @db.VarChar(80)
   dograhApiKeyEnc    String?    @db.Text
-  rayaApiKeyEnc      String?    @db.Text
   twilioAccountSid   String?    @db.VarChar(60)
   twilioAuthTokenEnc String?    @db.Text
   webhookSecretEnc   String?    @db.Text

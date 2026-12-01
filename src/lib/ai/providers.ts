@@ -12,7 +12,7 @@ export type LlmProviderId = "openai" | "anthropic" | "google" | "groq" | "openro
 
 /** Settings columns that hold an encrypted key (write-only in the UI). */
 export type SecretColumn =
-  | "vapiApiKeyEnc" | "dograhApiKeyEnc" | "rayaApiKeyEnc" | "twilioAuthTokenEnc"
+  | "vapiApiKeyEnc" | "dograhApiKeyEnc" | "twilioAuthTokenEnc"
   | "openaiKeyEnc" | "anthropicKeyEnc" | "geminiKeyEnc" | "groqKeyEnc" | "openrouterKeyEnc" | "deepseekKeyEnc"
   | "elevenlabsKeyEnc" | "deepgramKeyEnc" | "cartesiaKeyEnc" | "sarvamKeyEnc"
   | "vonageApiSecretEnc" | "telnyxKeyEnc";
@@ -248,15 +248,6 @@ export const CONNECTIONS: Connection[] = [
     paid: "Hosted plan, pay per minute.",
     signupUrl: "https://app.dograh.com",
     fields: [secret("dograhApiKey", "API key", "dograhApiKeyEnc")],
-    testable: false,
-  },
-  {
-    id: "raya", group: "voice-platform", label: "Raya",
-    what: "India-focused voice AI platform (console.getraya.app) with +91 calling and Hindi/regional speech.",
-    free: "500 free credits on sign-up.",
-    paid: "Credit-based per minute.",
-    signupUrl: "https://console.getraya.app",
-    fields: [secret("rayaApiKey", "API key", "rayaApiKeyEnc")],
     testable: false,
   },
   {

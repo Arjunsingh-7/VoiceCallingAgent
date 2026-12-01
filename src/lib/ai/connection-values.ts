@@ -7,7 +7,7 @@ import type { OrgKeys } from "../org";
  */
 export function connectionValues(k: OrgKeys): Record<string, string | null> {
   return {
-    vapiApiKey: k.vapiApiKey, vapiPublicKey: k.vapiPublicKey, dograhApiKey: k.dograhApiKey, rayaApiKey: k.rayaApiKey,
+    vapiApiKey: k.vapiApiKey, vapiPublicKey: k.vapiPublicKey, dograhApiKey: k.dograhApiKey,
     twilioAccountSid: k.twilioAccountSid, twilioAuthToken: k.twilioAuthToken,
     vonageApiKey: k.vonageApiKey, vonageApiSecret: k.vonageApiSecret, telnyxKey: k.telnyxKey,
     openaiKey: k.openaiKey, anthropicKey: k.anthropicKey, googleKey: k.geminiKey, groqKey: k.groqKey,

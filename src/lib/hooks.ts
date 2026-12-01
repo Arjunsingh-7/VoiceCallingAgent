@@ -7,7 +7,6 @@ import { prisma } from "./db";
 import { defaultAgent, resolveAgent } from "./agents";
 import { loadOrg, orgKeys, type Org } from "./org";
 import { dograhExternalId } from "./providers/dograh";
-import { rayaExternalId } from "./providers/raya-phone";
 import { activeProviders, recordSuccess } from "./providers/state";
 import { badSecret, blocked, requestIp } from "./rate-limit";
 import { getSettings } from "./settings";
@@ -188,82 +187,6 @@ export async function dograhToolHook(req: NextRequest, org: Org | null, name: st
     return json(JSON.parse(await runTool(org, ref, name.slice(0, 40), args)));
   } catch (e) {
     console.error("[dograh tool]", org.id, name, e instanceof Error ? e.message : e);
-    void logOps("tool", `${name}: ${e instanceof Error ? e.message : e}`, { orgId: org.id });
-    return json(JSON.parse(FALLBACK));
-  }
-}
-
-// ---------------------------------------------------------------- Raya webhook
-
-export async function rayaHook(req: NextRequest, org: Org | null) {
-  const denied = await authorize(req, org, "RAYA_WEBHOOK_SECRET");
-  if (denied || !org) return denied!;
-  const body = await readJson(req, 1_000_000);
-  if (body instanceof NextResponse) return body;
-  const callId = clean(body.call_id ?? body.id, 80);
-  if (!callId) return json({ error: "call_id missing" }, 422);
-  const agentId = clean(body.agent_id, 80);
-  const phone = clean(body.to_number ?? body.phone_number ?? body.phone, 30);
-  const ev = String(body.event ?? body.event_type ?? body.status ?? "call_ended").toLowerCase();
-  try {
-    const ref: CallRef = {
-      provider: "raya",
-      externalId: rayaExternalId(org.id, callId),
-      direction: String(body.direction ?? "").toLowerCase().startsWith("in") ? "INBOUND" : "OUTBOUND",
-      customerNumber: phone,
-      rayaAgentId: agentId,
-    };
-    if (ev === "call_started" || ev === "call.started" || ev === "in-progress" || ev === "ringing") {
-      await recordSuccess(org, "raya");
-      await onStatusUpdate(org, ref, ev === "ringing" ? "ringing" : "in-progress");
-      return json({ ok: true });
-    }
-    const rawMsgs = Array.isArray(body.transcript) ? body.transcript : Array.isArray(body.interaction_transcript) ? body.interaction_transcript : [];
-    const messages = rawMsgs
-      .map((m: Record<string, unknown>) => ({
-        role: (String(m?.role ?? "").toLowerCase() === "user" ? "user" : "assistant") as "user" | "assistant",
-        text: String(m?.text ?? m?.content ?? "").trim(),
-      }))
-      .filter((m) => m.text);
-    const dur = Number(body.duration_seconds ?? body.duration ?? 0);
-    await recordSuccess(org, "raya");
-    await onEndOfCall(org, ref, {
-      startedAt: typeof body.started_at === "string" ? new Date(body.started_at) : null,
-      endedAt: typeof body.ended_at === "string" ? new Date(body.ended_at) : new Date(),
-      durationSec: Number.isFinite(dur) && dur > 0 ? Math.round(dur) : null,
-      endedReason: clean(body.ended_reason ?? body.failure_reason, 80),
-      recordingUrl: clean(body.recording_url, 400),
-      summary: clean(body.summary, 1000),
-      costCents: null,
-      messages,
-      customerSpoke: messages.some((m) => m.role === "user"),
-    });
-    return json({ ok: true });
-  } catch (e) {
-    console.error("[raya webhook]", org.id, e instanceof Error ? e.message : e);
-    await logOps("webhook", e, { orgId: org.id });
-    return json({ error: "Server error" }, 500);
-  }
-}
-
-export async function rayaToolHook(req: NextRequest, org: Org | null, name: string) {
-  const denied = await authorize(req, org, "RAYA_WEBHOOK_SECRET");
-  if (denied || !org) return denied!;
-  const body = await readJson(req, 100_000);
-  if (body instanceof NextResponse) return body;
-  const callId = clean(body.call_id ?? body.id, 80);
-  const { call_id: _a, id: _b, phone, to_number, direction, ...args } = body;
-  void _a;
-  void _b;
-  const dir = String(clean(direction) ?? "").toLowerCase();
-  const ref: CallRef | null =
-    callId && /^[\w-]{1,80}$/.test(callId)
-      ? { provider: "raya", externalId: rayaExternalId(org.id, callId), direction: dir.startsWith("in") ? "INBOUND" : "OUTBOUND", customerNumber: clean(to_number ?? phone, 30) }
-      : null;
-  try {
-    return json(JSON.parse(await runTool(org, ref, name.slice(0, 40), args)));
-  } catch (e) {
-    console.error("[raya tool]", org.id, name, e instanceof Error ? e.message : e);
     void logOps("tool", `${name}: ${e instanceof Error ? e.message : e}`, { orgId: org.id });
     return json(JSON.parse(FALLBACK));
   }

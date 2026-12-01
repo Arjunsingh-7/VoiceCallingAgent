@@ -10,8 +10,6 @@ import { createVapiCall } from "./vapi";
 import { callAllowance } from "./wallet";
 import { insideWindow, pickNumber, shouldDial } from "./dialer-rules";
 import { createDograhCall, dograhExternalId } from "./providers/dograh";
-import { createRayaCall } from "./providers/raya";
-import { rayaExternalId } from "./providers/raya-phone";
 import { PROVIDER_LABEL, ProviderError, isOurSide, type FailureKind, type ProviderId } from "./providers/failover";
 import { activeProviders, providerSetup, recordFailure, recordSuccess } from "./providers/state";
 import { emitEvent } from "./automation/events";
@@ -154,7 +152,7 @@ export async function dialContact(org: Org, contactId: number, opts: { manual?: 
       if (row.provider !== provider) await org.db.call.update({ where: { id: row.id }, data: { provider } });
       const placed = await placeWith(org, provider, s, agent, contact.phone, contact.name, contact.id, context, allowance.maxSeconds);
       // The webhook may have attached the id already (it can be faster than this response).
-      const externalId = provider === "dograh" ? dograhExternalId(org.id, placed.id) : provider === "raya" ? rayaExternalId(org.id, placed.id) : placed.id;
+      const externalId = provider === "dograh" ? dograhExternalId(org.id, placed.id) : placed.id;
       await org.db.call.updateMany({ where: { id: row.id, externalId: null }, data: { externalId } });
       await recordSuccess(org, provider);
       return { ...row, provider, failedOver: errors.length > 0 };
@@ -193,16 +191,6 @@ async function placeWith(org: Org, provider: ProviderId, s: AppSettings, agent: 
       customer: { number: phone, name: name ?? undefined },
       variableValues: context,
       name: `contact-${contactId}`,
-    });
-  }
-  if (provider === "raya") {
-    return createRayaCall({
-      apiKey: keys.rayaApiKey,
-      baseUrl: s.rayaBaseUrl,
-      agentId: agent.rayaAgentId!,
-      phoneNumber: phone,
-      countryCode: s.rayaCountryCode,
-      timezone: s.timezone,
     });
   }
   return createDograhCall({

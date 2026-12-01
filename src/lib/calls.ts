@@ -47,7 +47,6 @@ export type CallRef = {
   assistantId?: string | null;
   phoneNumberId?: string | null;
   dograhAgentUuid?: string | null;
-  rayaAgentId?: string | null;
 };
 
 export const fromVapi = (call: VapiCall): CallRef | null =>
@@ -86,7 +85,7 @@ export async function ensureCall(org: Org, ref: CallRef | null) {
     }
   }
   const business = ref.businessNumber ? toE164(ref.businessNumber, settings.defaultCountry) : null;
-  const agent = await resolveAgent(org, { assistantId: ref.assistantId, phoneNumberId: ref.phoneNumberId, businessNumber: business, dograhAgentUuid: ref.dograhAgentUuid, rayaAgentId: ref.rayaAgentId });
+  const agent = await resolveAgent(org, { assistantId: ref.assistantId, phoneNumberId: ref.phoneNumberId, businessNumber: business, dograhAgentUuid: ref.dograhAgentUuid });
   let contactId: number | null = null;
   if (customer && direction !== "WEB") {
     // A new caller becomes a contact. No campaign consent is assumed: the dialer only calls them back
