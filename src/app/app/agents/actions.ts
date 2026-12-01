@@ -16,7 +16,7 @@ import { INDUSTRY_IDS, industryOf } from "@/lib/industries";
 import { ingestText } from "@/lib/knowledge/search";
 import { loadOrg } from "@/lib/org";
 import { ADMINS, MANAGERS } from "@/lib/roles";
-import { syncVapi } from "@/lib/vapi-sync";
+import { syncVoicePlatforms } from "@/lib/raya-sync";
 import { isPlatformAdmin } from "@/lib/auth/platform";
 import { curatedVoice, customerMessage, customerSyncLog } from "@/lib/white-label";
 import type { ActionState, SyncState } from "../actions";
@@ -231,7 +231,7 @@ export async function connectAgent(_p: SyncState, fd: FormData): Promise<SyncSta
   const id = idOf(fd);
   try {
     await requireEntitlement(user.orgId);
-    const log = await syncVapi((await loadOrg(user.orgId))!, id);
+    const log = await syncVoicePlatforms((await loadOrg(user.orgId))!, id);
     await audit(user.orgId, user.id, "vapi.sync", "Agent", id);
     revalidateAgents(id);
     if (!(await isPlatformAdmin(user))) return { ok: "Activated.", log: customerSyncLog(log), at: Date.now() };

@@ -11,7 +11,7 @@ import { loadOrg } from "@/lib/org";
 import { hit } from "@/lib/rate-limit";
 import { PROVIDER_NAME, parseAddNumberForm } from "@/lib/telephony/numbers-core";
 import { NumberSetupError, addPhoneNumber, assignPhoneNumber, provision, removePhoneNumber } from "@/lib/telephony/vapi-numbers";
-import { syncVapi } from "@/lib/vapi-sync";
+import { syncVoicePlatforms } from "@/lib/raya-sync";
 import { creditWallet } from "@/lib/wallet";
 import { formatPaise } from "@/lib/wallet-math";
 import type { ActionState } from "../actions";
@@ -116,7 +116,7 @@ export async function activateAgents(_p: SyncLogState, fd: FormData): Promise<Sy
   const org = await loadOrg(t.orgId);
   if (!org) return { error: "The workspace is suspended. Activate it first.", at: Date.now() };
   try {
-    const log = await syncVapi(org);
+    const log = await syncVoicePlatforms(org);
     await audit(t.admin.orgId, t.admin.id, "admin.sync_agents", "Organization", t.orgId);
     refresh(t.orgId);
     return { ok: "Agents are live.", log: log.map(scrub), at: Date.now() };

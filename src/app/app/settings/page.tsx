@@ -172,7 +172,7 @@ export default async function SettingsPage() {
             <Card>
               <CardHeader title="Your webhook URLs" sub="Unique to this workspace" icon={Link2} />
               <ul className="space-y-2 text-xs">
-                {[["Vapi server URL", `${hooks}/vapi`], ["Dograh webhook node", `${hooks}/dograh`], ["Dograh HTTP tools", `${hooks}/dograh/tools/<tool name>`], ["Raya webhook URL", `${hooks}/raya`], ["Twilio voice URL (router)", `${hooks}/twilio`]].map(([k, v]) => (
+                {[["Vapi server URL", `${hooks}/vapi`], ["Dograh webhook node", `${hooks}/dograh`], ["Dograh HTTP tools", `${hooks}/dograh/tools/<tool name>`], ["Raya webhook URL", `${hooks}/raya`], ["Raya HTTP tools", `${hooks}/raya/tools/<tool name>`], ["Twilio voice URL (router)", `${hooks}/twilio`]].map(([k, v]) => (
                   <li key={k}><p className="font-bold text-ink-2">{k}</p><p className="soft mt-1 break-all rounded-lg px-2.5 py-1.5 font-mono">{v}</p></li>
                 ))}
               </ul>

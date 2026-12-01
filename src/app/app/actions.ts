@@ -21,7 +21,7 @@ import { clearRest } from "@/lib/providers/state";
 import { loadOrg } from "@/lib/org";
 import { getSettings } from "@/lib/settings";
 import { encrypt, randomToken } from "@/lib/crypto";
-import { syncVapi } from "@/lib/vapi-sync";
+import { syncVoicePlatforms } from "@/lib/raya-sync";
 import { after } from "next/server";
 import { orgEntitlement, requireEntitlement } from "@/lib/billing/entitlement";
 import { withinLimit } from "@/lib/billing/plans";
@@ -68,7 +68,7 @@ async function refreshConnectedAgents(orgId: number) {
   after(async () => {
     try {
       const org = await loadOrg(orgId);
-      if (org) await syncVapi(org);
+      if (org) await syncVoicePlatforms(org);
     } catch (e) {
       console.warn("[knowledge] agent refresh skipped:", e instanceof Error ? e.message : e);
     }
@@ -512,7 +512,7 @@ export async function connectVapi(): Promise<SyncState> {
   const user = await requireUser(ADMINS);
   try {
     await requireEntitlement(user.orgId);
-    const log = await syncVapi((await loadOrg(user.orgId))!);
+    const log = await syncVoicePlatforms((await loadOrg(user.orgId))!);
     await audit(user.orgId, user.id, "vapi.sync");
     revalidatePath("/app/settings");
     revalidatePath("/app/agents");

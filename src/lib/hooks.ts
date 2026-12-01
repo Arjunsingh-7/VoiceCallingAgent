@@ -246,6 +246,29 @@ export async function rayaHook(req: NextRequest, org: Org | null) {
   }
 }
 
+export async function rayaToolHook(req: NextRequest, org: Org | null, name: string) {
+  const denied = await authorize(req, org, "RAYA_WEBHOOK_SECRET");
+  if (denied || !org) return denied!;
+  const body = await readJson(req, 100_000);
+  if (body instanceof NextResponse) return body;
+  const callId = clean(body.call_id ?? body.id, 80);
+  const { call_id: _a, id: _b, phone, to_number, direction, ...args } = body;
+  void _a;
+  void _b;
+  const dir = String(clean(direction) ?? "").toLowerCase();
+  const ref: CallRef | null =
+    callId && /^[\w-]{1,80}$/.test(callId)
+      ? { provider: "raya", externalId: rayaExternalId(org.id, callId), direction: dir.startsWith("in") ? "INBOUND" : "OUTBOUND", customerNumber: clean(to_number ?? phone, 30) }
+      : null;
+  try {
+    return json(JSON.parse(await runTool(org, ref, name.slice(0, 40), args)));
+  } catch (e) {
+    console.error("[raya tool]", org.id, name, e instanceof Error ? e.message : e);
+    void logOps("tool", `${name}: ${e instanceof Error ? e.message : e}`, { orgId: org.id });
+    return json(JSON.parse(FALLBACK));
+  }
+}
+
 // ---------------------------------------------------------------- Twilio inbound router
 
 export async function twilioHook(req: NextRequest, org: Org | null, signedUrl: string) {
