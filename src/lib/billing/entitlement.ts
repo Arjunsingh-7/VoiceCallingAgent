@@ -1,24 +1,26 @@
 import "server-only";
+import { cache } from "react";
 import { prisma } from "../db";
 import { platformConfig } from "../wallet";
 import { entitlement, type Entitlement } from "./plans";
+
+const entitlementOrg = cache((organizationId: number) =>
+  prisma.organization.findUnique({
+    where: { id: organizationId },
+    select: { plan: true, subscriptionStatus: true, trialEndsAt: true, currentPeriodEnd: true, usePlatformKeys: true, walletPaise: true, creditLimitPaise: true, ratePaisePerMin: true },
+  }),
+);
 
 /**
  * The workspace's current entitlement. Wallet model: every feature is included and the workspace may call
  * while its prepaid balance covers at least one billing step (see lib/wallet.ts).
  */
-export async function orgEntitlement(organizationId: number, now = new Date()): Promise<Entitlement> {
-  const [o, cfg] = await Promise.all([
-    prisma.organization.findUnique({
-      where: { id: organizationId },
-      select: { plan: true, subscriptionStatus: true, trialEndsAt: true, currentPeriodEnd: true, usePlatformKeys: true, walletPaise: true, creditLimitPaise: true, ratePaisePerMin: true },
-    }),
-    platformConfig(),
-  ]);
+export const orgEntitlement = cache(async (organizationId: number, now = new Date()): Promise<Entitlement> => {
+  const [o, cfg] = await Promise.all([entitlementOrg(organizationId), platformConfig()]);
   if (!o) return entitlement({ plan: "trial", subscriptionStatus: "expired", trialEndsAt: null, currentPeriodEnd: null }, now);
   const rate = o.ratePaisePerMin ?? cfg.defaultRatePaise;
   return entitlement({ ...o, lowBalancePaise: cfg.lowBalancePaise, minCallPaise: Math.ceil((rate * Math.max(1, cfg.billingStepSeconds)) / 60) }, now);
-}
+});
 
 export class PlanRequiredError extends Error {}
 

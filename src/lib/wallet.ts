@@ -20,16 +20,20 @@ import type { Org } from "./org";
 
 export type PlatformConfigRow = Awaited<ReturnType<typeof loadConfig>>;
 
-const loadConfig = () => prisma.platformConfig.upsert({ where: { id: 1 }, update: {}, create: { id: 1 } });
+const loadConfig = async () => {
+  const existing = await prisma.platformConfig.findUnique({ where: { id: 1 } });
+  if (existing) return existing;
+  return prisma.platformConfig.upsert({ where: { id: 1 }, update: {}, create: { id: 1 } });
+};
 
 /** Platform pricing settings (one row), read once per request. */
 export const platformConfig = cache(loadConfig);
 
 type WalletOrg = { id: number; usePlatformKeys: boolean; walletPaise: number; ratePaisePerMin: number | null; creditLimitPaise: number };
 
-async function walletOrg(orgId: number): Promise<WalletOrg | null> {
+const walletOrg = cache(async (orgId: number): Promise<WalletOrg | null> => {
   return prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, usePlatformKeys: true, walletPaise: true, ratePaisePerMin: true, creditLimitPaise: true } });
-}
+});
 
 export const rateFor = (o: Pick<WalletOrg, "ratePaisePerMin">, cfg: Pick<PlatformConfigRow, "defaultRatePaise">) => o.ratePaisePerMin ?? cfg.defaultRatePaise;
 

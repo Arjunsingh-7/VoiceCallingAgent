@@ -25,19 +25,18 @@ export default async function PortalLayout({ children }: { children: React.React
   const db = user.db;
   // Everything the shell needs is read in one parallel round instead of one query after another: on a hosted
   // database each round trip costs tens of milliseconds, and this layout runs on every page.
-  const org = await loadOrg(user.orgId);
-  // Calls whose end report never arrived stop counting as live after 45 minutes (same rule as the dialer).
-  // The clean-up write runs after the page is sent; the live count below applies the same cut-off meanwhile.
-  if (org) runAfterResponse("stale calls", () => closeStaleCalls(org));
   const staleBefore = new Date(Date.now() - 45 * 60_000);
-  const [openTasks, liveCalls, ent, health, wallet] = await Promise.all([
+  const [org, openTasks, liveCalls, ent, wallet] = await Promise.all([
+    loadOrg(user.orgId),
     db.task.count({ where: { status: { not: "DONE" } } }),
     db.call.count({ where: { endedAt: null, startedAt: { gte: staleBefore }, status: { in: ["queued", "ringing", "in-progress", "forwarding"] } } }),
     orgEntitlement(user.orgId),
-    // System status for the top bar: is the default agent able to take calls right now?
-    org ? providerHealth(org).catch(() => null) : Promise.resolve(null),
     walletSummary(user.orgId),
   ]);
+  const health = org ? await providerHealth(org).catch(() => null) : null;
+  // Calls whose end report never arrived stop counting as live after 45 minutes (same rule as the dialer).
+  // Only run the clean-up write when there is actually a live call in the window.
+  if (org && liveCalls > 0) runAfterResponse("stale calls", () => closeStaleCalls(org));
   const ready = health ? Object.values(health).filter((h) => h.configured && !(h.restingUntil && h.restingUntil > new Date())).length : 0;
   const status = ready > 0 ? { tone: "ok", label: "All systems operational" } : health && Object.values(health).some((h) => h.configured) ? { tone: "warn", label: "Voice service paused" } : { tone: "off", label: "Agent not connected yet" };
   const isPlatform = user.role === "SUPER_ADMIN" && Boolean(org?.usePlatformKeys);
